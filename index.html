@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1117" />
+  <title>МыслеКарта — Карточки, линии и галочки</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-boards" class="icon-btn" title="Мои карты">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </button>
+        <input id="board-title-input" class="board-title" type="text" value="Мои задачи" aria-label="Название карты" />
+      </div>
+
+      <div class="topbar-right">
+        <div id="sync-pill" class="sync-pill local" title="Статус синхронизации">
+          <span class="sync-dot"></span>
+          <span class="sync-text">Локально</span>
+        </div>
+
+        <button id="btn-auth" class="pill-btn secondary-pill" title="Аккаунт">
+          <span id="auth-btn-label">Войти</span>
+        </button>
+
+        <button id="btn-ai" class="pill-btn accent" title="Помощь ИИ (Gemini / ChatGPT)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
+          <span>ИИ</span>
+        </button>
+
+        <button id="btn-theme" class="icon-btn" title="Переключить тему">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" title="Настройки ИИ и синхронизации">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Infinite Canvas -->
+    <main id="canvas-viewport" class="canvas-viewport">
+      <div id="canvas-world" class="canvas-world">
+        <svg id="edges-layer" class="edges-layer"></svg>
+        <div id="nodes-layer" class="nodes-layer"></div>
+      </div>
+
+      <!-- Bottom Floating Controls -->
+      <div class="bottom-controls">
+        <button id="btn-add-root" class="fab-btn" title="Новая отдельная карточка">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Карточка</span>
+        </button>
+        <div class="zoom-controls">
+          <button id="btn-undo" class="icon-btn small" title="Отменить (Ctrl+Z)">↶</button>
+          <button id="btn-auto-layout" class="icon-btn small" title="Выровнять схему ровным деревом">⫶</button>
+          <button id="btn-zoom-out" class="icon-btn small" title="Уменьшить">−</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" class="icon-btn small" title="Увеличить">+</button>
+          <button id="btn-center" class="icon-btn small" title="Отцентрировать схему">⌖</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Boards Sidebar Drawer -->
+    <aside id="boards-drawer" class="drawer left hidden">
+      <div class="drawer-header">
+        <h2>Мои схемы</h2>
+        <button class="icon-btn close-drawer" data-target="boards-drawer">✕</button>
+      </div>
+      <div id="boards-list" class="boards-list"></div>
+      <div class="drawer-footer">
+        <button id="btn-new-board" class="primary-btn full">+ Новая схема</button>
+      </div>
+    </aside>
+
+    <!-- Card Details Drawer -->
+    <aside id="card-drawer" class="drawer right hidden">
+      <div class="drawer-header">
+        <h2>Детали карточки</h2>
+        <button class="icon-btn close-drawer" data-target="card-drawer">✕</button>
+      </div>
+      <div class="drawer-body">
+        <label class="field-label">Название задачи / мысли</label>
+        <input id="detail-title" class="text-input" type="text" placeholder="Что нужно сделать?" />
+
+        <label class="field-label">Заметка / уточнение</label>
+        <textarea id="detail-note" class="text-area" rows="5" placeholder="Подробности, ссылки, мысли..."></textarea>
+
+        <label class="field-label">Цвет карточки</label>
+        <div id="detail-colors" class="color-picker">
+          <button class="color-swatch" data-color="default" title="Обычный"></button>
+          <button class="color-swatch" data-color="indigo" title="Синий"></button>
+          <button class="color-swatch" data-color="emerald" title="Зелёный"></button>
+          <button class="color-swatch" data-color="amber" title="Жёлтый"></button>
+          <button class="color-swatch" data-color="rose" title="Розовый"></button>
+          <button class="color-swatch" data-color="violet" title="Фиолетовый"></button>
+        </div>
+
+        <div class="detail-actions">
+          <button id="btn-detail-add-child" class="secondary-btn full">+ Добавить ветку отсюда</button>
+          <button id="btn-detail-ai-split" class="accent-btn full">✨ Разбить задачу с ИИ</button>
+          <button id="btn-detail-delete" class="danger-btn full">Удалить карточку</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- AI Modal -->
+    <div id="ai-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close="ai-modal"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>✨ ИИ-помощник</h2>
+          <button class="icon-btn" data-close="ai-modal">✕</button>
+        </div>
+        <div class="modal-tabs">
+          <button class="tab-btn active" data-tab="ai-direct">Встроенный ИИ (Gemini / OpenRouter)</button>
+          <button class="tab-btn" data-tab="ai-chatgpt">Через бесплатный ChatGPT</button>
+        </div>
+
+        <!-- Tab 1: Direct API -->
+        <div id="tab-ai-direct" class="tab-pane active">
+          <p class="muted-text">Опишите задачу или сырую мысль — ИИ разобьёт её на логическую цепочку карточек.</p>
+          <textarea id="ai-prompt-input" class="text-area" rows="3" placeholder="Например: Сделать карточки товаров для Яндекса — от фото до публикации"></textarea>
+          <div id="ai-direct-status" class="status-msg hidden"></div>
+          <div class="modal-actions">
+            <button id="btn-ai-generate" class="primary-btn">Создать ветки с ИИ</button>
+            <button id="btn-open-settings-from-ai" class="secondary-btn">Настроить ключ</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Free ChatGPT Bridge -->
+        <div id="tab-ai-chatgpt" class="tab-pane">
+          <p class="muted-text">1. Скопируйте готовую команду и вставьте в бесплатный ChatGPT (или любой ИИ-чат).<br/>2. Вставьте ответ сюда — он превратится в карточки с линиями!</p>
+          <div class="modal-actions" style="margin-bottom: 12px;">
+            <button id="btn-copy-chatgpt-prompt" class="secondary-btn full">📋 Скопировать команду для ChatGPT</button>
+          </div>
+          <textarea id="chatgpt-paste-input" class="text-area" rows="5" placeholder="Вставьте сюда ответ от ChatGPT (список с отступами)..."></textarea>
+          <div class="modal-actions">
+            <button id="btn-parse-chatgpt" class="primary-btn full">Превратить ответ в карточки</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close="settings-modal"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>Настройки ИИ и синхронизации</h2>
+          <button class="icon-btn" data-close="settings-modal">✕</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>🤖 ИИ-провайдер (бесплатные ключи)</h3>
+          <label class="field-label">Провайдер</label>
+          <select id="setting-ai-provider" class="text-input">
+            <option value="gemini">Google Gemini (бесплатный ключ AI Studio)</option>
+            <option value="openrouter">OpenRouter (бесплатные модели Llama / DeepSeek)</option>
+          </select>
+          <label class="field-label">API-ключ (хранится только у вас)</label>
+          <input id="setting-ai-key" class="text-input" type="password" placeholder="Вставьте ключ..." />
+          <p class="hint-text">Бесплатный ключ Gemini можно взять на aistudio.google.com</p>
+        </div>
+
+        <div class="settings-section">
+          <h3>☁️ Синхронизация ПК ↔ Android (Supabase)</h3>
+          <p class="muted-text">Укажите данные бесплатного проекта Supabase — после этого заработает кнопка «Войти» (почта + пароль) и общая база для ПК и телефона.</p>
+          <label class="field-label">Supabase Project URL</label>
+          <input id="setting-sb-url" class="text-input" type="text" placeholder="https://xxxxx.supabase.co" />
+          <label class="field-label">Supabase Anon Key</label>
+          <input id="setting-sb-key" class="text-input" type="password" placeholder="eyJ..." />
+          <div id="sb-status" class="status-msg hidden"></div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-save-settings" class="primary-btn full">Сохранить настройки</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Auth Modal -->
+    <div id="auth-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close="auth-modal"></div>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>Аккаунт и синхронизация</h2>
+          <button class="icon-btn" data-close="auth-modal">✕</button>
+        </div>
+
+        <div id="auth-logged-out">
+          <p class="muted-text">Войдите или создайте аккаунт, чтобы ваши схемы и галочки автоматически синхронизировались между ПК и Android.</p>
+          <button id="btn-google-login" class="google-btn full">
+            <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 8.9 0 11.1 0 13.5s.6 4.6 1.6 6.5l3.7-2.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.4 7.4 24 12 24z"/></svg>
+            <span>Войти через Google</span>
+          </button>
+          <div class="auth-divider"><span>или по почте</span></div>
+          <label class="field-label">Почта (Email)</label>
+          <input id="auth-email" class="text-input" type="email" placeholder="you@example.com" />
+          <label class="field-label">Пароль (от 6 символов)</label>
+          <input id="auth-password" class="text-input" type="password" placeholder="••••••" />
+          <div id="auth-status" class="status-msg hidden"></div>
+          <div class="modal-actions">
+            <button id="btn-login" class="primary-btn">Войти</button>
+            <button id="btn-signup" class="secondary-btn">Зарегистрироваться</button>
+          </div>
+          <div class="modal-actions" style="margin-top:8px;">
+            <button id="btn-auth-open-settings" class="secondary-btn full">⚙ Настроить подключение Supabase</button>
+          </div>
+        </div>
+
+        <div id="auth-logged-in" class="hidden">
+          <p class="muted-text">Вы вошли как: <strong id="auth-user-email"></strong></p>
+          <p class="hint-text">Все изменения автоматически сохраняются в облаке и доступны на любом устройстве под этим аккаунтом.</p>
+          <div class="modal-actions">
+            <button id="btn-sync-now" class="primary-btn">Синхронизировать сейчас</button>
+            <button id="btn-logout" class="danger-btn">Выйти</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
