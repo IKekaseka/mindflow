@@ -552,7 +552,7 @@ function renderBoardsList() {
 function parseAiKeys(raw) {
   return String(raw || '')
     .split(/[\n,;]+/)
-    .map((k) => k.trim())
+    .map((k) => k.replace(/[^\x21-\x7E]/g, '').trim())
     .filter(Boolean);
 }
 
@@ -581,10 +581,13 @@ async function callAIForBreakdown(promptText) {
     for (const key of keys) {
       try {
         if (aiProvider === 'gemini') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+          const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
             body: JSON.stringify({
               contents: [{ parts: [{ text: `${sysPrompt}\n\nЗадача: ${promptText}` }] }],
             }),
