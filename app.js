@@ -240,8 +240,8 @@ function renderNodes(board) {
     `;
 
     // 1-click checkbox
-    card.querySelector('.node-check').addEventListener('pointerdown', (e) => e.stopPropagation());
-    card.querySelector('.node-check').addEventListener('click', (e) => {
+    card.querySelector('.node-check')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.querySelector('.node-check')?.addEventListener('click', (e) => {
       e.stopPropagation();
       pushUndo();
       node.done = !node.done;
@@ -252,15 +252,15 @@ function renderNodes(board) {
     });
 
     // Add child branch
-    card.querySelector('.add-child').addEventListener('pointerdown', (e) => e.stopPropagation());
-    card.querySelector('.add-child').addEventListener('click', (e) => {
+    card.querySelector('.add-child')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.querySelector('.add-child')?.addEventListener('click', (e) => {
       e.stopPropagation();
       addChildNode(node.id);
     });
 
     // Open details drawer
-    card.querySelector('.edit-node').addEventListener('pointerdown', (e) => e.stopPropagation());
-    card.querySelector('.edit-node').addEventListener('click', (e) => {
+    card.querySelector('.edit-node')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.querySelector('.edit-node')?.addEventListener('click', (e) => {
       e.stopPropagation();
       openCardDrawer(node.id);
     });
@@ -840,9 +840,9 @@ function bindEvents() {
     renderBoardsList();
   });
 
-  document.getElementById('btn-add-root').addEventListener('click', addRootNode);
-  document.getElementById('btn-undo').addEventListener('click', undo);
-  document.getElementById('btn-auto-layout').addEventListener('click', autoLayoutBoard);
+  document.getElementById('btn-add-root')?.addEventListener('click', addRootNode);
+  document.getElementById('btn-undo')?.addEventListener('click', undo);
+  document.getElementById('btn-auto-layout')?.addEventListener('click', autoLayoutBoard);
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       const tag = document.activeElement?.tagName;
@@ -851,30 +851,30 @@ function bindEvents() {
       undo();
     }
   });
-  document.getElementById('btn-zoom-in').addEventListener('click', () => {
+  document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
     state.view.scale = Math.min(2.2, state.view.scale * 1.15);
     renderTransform();
   });
-  document.getElementById('btn-zoom-out').addEventListener('click', () => {
+  document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
     state.view.scale = Math.max(0.35, state.view.scale * 0.85);
     renderTransform();
   });
-  document.getElementById('btn-center').addEventListener('click', () => {
+  document.getElementById('btn-center')?.addEventListener('click', () => {
     state.view = { x: 80, y: 100, scale: 1 };
     renderTransform();
   });
 
-  document.getElementById('btn-theme').addEventListener('click', () => {
+  document.getElementById('btn-theme')?.addEventListener('click', () => {
     state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     applyTheme();
   });
 
-  document.getElementById('btn-boards').addEventListener('click', () => {
+  document.getElementById('btn-boards')?.addEventListener('click', () => {
     els.boardsDrawer.classList.toggle('hidden');
   });
 
-  document.getElementById('btn-new-board').addEventListener('click', () => {
+  document.getElementById('btn-new-board')?.addEventListener('click', () => {
     const rootId = uid();
     const newBoard = {
       id: uid(),
@@ -928,15 +928,15 @@ function bindEvents() {
     });
   });
 
-  document.getElementById('btn-detail-add-child').addEventListener('click', () => {
+  document.getElementById('btn-detail-add-child')?.addEventListener('click', () => {
     if (state.selectedNodeId) addChildNode(state.selectedNodeId);
   });
 
-  document.getElementById('btn-detail-delete').addEventListener('click', () => {
+  document.getElementById('btn-detail-delete')?.addEventListener('click', () => {
     if (state.selectedNodeId) deleteNodeSubtree(state.selectedNodeId);
   });
 
-  document.getElementById('btn-detail-ai-split').addEventListener('click', () => {
+  document.getElementById('btn-detail-ai-split')?.addEventListener('click', () => {
     const board = getActiveBoard();
     const node = board.nodes.find((n) => n.id === state.selectedNodeId);
     if (node) {
@@ -947,11 +947,11 @@ function bindEvents() {
   });
 
   // Modals
-  document.getElementById('btn-auth').addEventListener('click', () => {
+  document.getElementById('btn-auth')?.addEventListener('click', () => {
     updateAuthUI();
     els.authModal.classList.remove('hidden');
   });
-  document.getElementById('btn-google-login').addEventListener('click', async () => {
+  document.getElementById('btn-google-login')?.addEventListener('click', async () => {
     const statusEl = document.getElementById('auth-status');
     if (!state.supabase) {
       statusEl.textContent = 'Сначала укажите Supabase URL и Anon Key в Настройках (⚙).';
@@ -967,7 +967,7 @@ function bindEvents() {
       statusEl.classList.remove('hidden');
     }
   });
-  document.getElementById('btn-login').addEventListener('click', async () => {
+  document.getElementById('btn-login')?.addEventListener('click', async () => {
     const email = document.getElementById('auth-email').value.trim();
     const password = document.getElementById('auth-password').value;
     const statusEl = document.getElementById('auth-status');
@@ -987,7 +987,7 @@ function bindEvents() {
       showToast('Вы вошли в аккаунт');
     }
   });
-  document.getElementById('btn-signup').addEventListener('click', async () => {
+  document.getElementById('btn-signup')?.addEventListener('click', async () => {
     const email = document.getElementById('auth-email').value.trim();
     const password = document.getElementById('auth-password').value;
     const statusEl = document.getElementById('auth-status');
@@ -1009,22 +1009,22 @@ function bindEvents() {
       showToast('Аккаунт создан!');
     }
   });
-  document.getElementById('btn-sync-now').addEventListener('click', async () => {
+  document.getElementById('btn-sync-now')?.addEventListener('click', async () => {
     await pushToCloud();
     showToast('Синхронизировано');
   });
-  document.getElementById('btn-logout').addEventListener('click', async () => {
+  document.getElementById('btn-logout')?.addEventListener('click', async () => {
     if (state.supabase) await state.supabase.auth.signOut();
     els.authModal.classList.add('hidden');
     showToast('Вы вышли из аккаунта');
   });
 
-  document.getElementById('btn-ai').addEventListener('click', () => {
+  document.getElementById('btn-ai')?.addEventListener('click', () => {
     updateAiModeBadge();
     els.aiModal.classList.remove('hidden');
   });
-  document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
-  document.getElementById('btn-open-settings-from-ai').addEventListener('click', () => {
+  document.getElementById('btn-settings')?.addEventListener('click', openSettingsModal);
+  document.getElementById('btn-open-settings-from-ai')?.addEventListener('click', () => {
     els.aiModal.classList.add('hidden');
     openSettingsModal();
   });
@@ -1042,7 +1042,7 @@ function bindEvents() {
     });
   });
 
-  document.getElementById('btn-ai-generate').addEventListener('click', async () => {
+  document.getElementById('btn-ai-generate')?.addEventListener('click', async () => {
     const prompt = document.getElementById('ai-prompt-input').value.trim();
     const statusEl = document.getElementById('ai-direct-status');
     if (!prompt) return;
@@ -1059,7 +1059,7 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-copy-gemini-open').addEventListener('click', async () => {
+  document.getElementById('btn-copy-gemini-open')?.addEventListener('click', async () => {
     const board = getActiveBoard();
     const selected = board.nodes.find((n) => n.id === state.selectedNodeId);
     const topic = selected ? selected.title : board.title;
@@ -1069,7 +1069,7 @@ function bindEvents() {
     window.open('https://gemini.google.com/app', '_blank', 'noopener');
   });
 
-  document.getElementById('btn-copy-chatgpt-prompt').addEventListener('click', async () => {
+  document.getElementById('btn-copy-chatgpt-prompt')?.addEventListener('click', async () => {
     const board = getActiveBoard();
     const selected = board.nodes.find((n) => n.id === state.selectedNodeId);
     const topic = selected ? selected.title : board.title;
@@ -1079,7 +1079,7 @@ function bindEvents() {
     window.open('https://chatgpt.com/', '_blank', 'noopener');
   });
 
-  document.getElementById('btn-parse-chatgpt').addEventListener('click', () => {
+  document.getElementById('btn-parse-chatgpt')?.addEventListener('click', () => {
     const txt = document.getElementById('chatgpt-paste-input').value.trim();
     if (!txt) return;
     const count = insertIndentedListAsBranches(txt, state.selectedNodeId);
@@ -1088,7 +1088,7 @@ function bindEvents() {
     showToast(`Создано веток: ${count}`);
   });
 
-  document.getElementById('btn-save-settings').addEventListener('click', () => {
+  document.getElementById('btn-save-settings')?.addEventListener('click', () => {
     state.settings.aiProvider = document.getElementById('setting-ai-provider').value;
     state.settings.aiKey = document.getElementById('setting-ai-key').value.trim();
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
