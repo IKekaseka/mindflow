@@ -60,19 +60,15 @@ function getActiveBoard() {
 
 function createDefaultData() {
   const rootId = uid();
-  const c1 = uid();
-  const c2 = uid();
   return {
     activeBoardId: 'default-board',
     boards: [
       {
         id: 'default-board',
-        title: 'Сделать карточки для Яндекса',
+        title: 'Новая схема',
         updatedAt: Date.now(),
         nodes: [
-          { id: rootId, parentId: null, title: 'Сделать карточки для Яндекса', note: 'Главная цель — нажми + на карточке, чтобы добавить ветку', done: false, color: 'indigo', x: 80, y: 180 },
-          { id: c1, parentId: rootId, title: 'Подготовить фото товара', note: 'Светлый фон и 3 ракурса', done: true, color: 'emerald', x: 400, y: 90 },
-          { id: c2, parentId: rootId, title: 'Написать продающее описание', note: 'Короткие буллиты с пользой', done: false, color: 'default', x: 400, y: 270 },
+          { id: rootId, parentId: null, title: 'Главная идея', note: 'Нажмите ✎ для заметки или «+ Ветка» для нового шага', done: false, color: 'indigo', x: 120, y: 180 },
         ],
       },
     ],
