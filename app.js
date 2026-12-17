@@ -552,44 +552,96 @@ function renderBoardsList() {
   }
 }
 
-// --- AI Integration (Gemini / OpenRouter / ChatGPT Bridge) ---
+// --- AI Integration (Gemini Key Pool / OpenRouter / Supabase Proxy / ChatGPT+Gemini Bridge) ---
+function parseAiKeys(raw) {
+  return String(raw || '')
+    .split(/[\n,;]+/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+function updateAiModeBadge() {
+  const textEl = document.getElementById('ai-mode-text');
+  if (!textEl) return;
+  const keys = parseAiKeys(state.settings.aiKey);
+  if (keys.length) {
+    const providerName = state.settings.aiProvider === 'gemini' ? 'Gemini' : 'OpenRouter';
+    textEl.textContent = `Активен: Ваш ключ ${providerName}` + (keys.length > 1 ? ` (пул: ${keys.length} шт.)` : '');
+  } else if (state.supabase) {
+    textEl.textContent = 'Активен: Общий бесплатный Gemini (сервер)';
+  } else {
+    textEl.textContent = 'Ключ не задан — добавьте ключ или используйте вкладку подписки';
+  }
+}
+
 async function callAIForBreakdown(promptText) {
   const { aiProvider, aiKey } = state.settings;
-  if (!aiKey) throw new Error('Сначала укажите бесплатный API-ключ в Настройках.');
+  const keys = parseAiKeys(aiKey);
 
   const sysPrompt = 'Ты помощник по планированию. Разбей задачу пользователя на логическую иерархию шагов. Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без лишних вводных слов. Пример:\nГлавный шаг 1\n  Подшаг 1.1\n  Подшаг 1.2\nГлавный шаг 2';
 
-  if (aiProvider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(aiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `${sysPrompt}\n\nЗадача: ${promptText}` }] }],
-      }),
-    });
-    if (!res.ok) throw new Error(`Ошибка Gemini (${res.status}). Проверьте ключ.`);
-    const data = await res.json();
-    return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  } else {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${aiKey}`,
-      },
-      body: JSON.stringify({
-        model: 'meta-llama/llama-3.3-70b-instruct:free',
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: promptText },
-        ],
-      }),
-    });
-    if (!res.ok) throw new Error(`Ошибка OpenRouter (${res.status}). Проверьте ключ.`);
-    const data = await res.json();
-    return data.choices?.[0]?.message?.content || '';
+  if (keys.length) {
+    let lastError = null;
+    for (const key of keys) {
+      try {
+        if (aiProvider === 'gemini') {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `${sysPrompt}\n\nЗадача: ${promptText}` }] }],
+            }),
+          });
+          if (res.status === 429 || res.status === 403) {
+            lastError = new Error(`Лимит на ключе (${res.status}), пробую следующий...`);
+            continue;
+          }
+          if (!res.ok) throw new Error(`Ошибка Gemini (${res.status}). Проверьте ключ.`);
+          const data = await res.json();
+          return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        } else {
+          const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model: 'meta-llama/llama-3.3-70b-instruct:free',
+              messages: [
+                { role: 'system', content: sysPrompt },
+                { role: 'user', content: promptText },
+              ],
+            }),
+          });
+          if (res.status === 429 || res.status === 402) {
+            lastError = new Error(`Лимит на ключе OpenRouter (${res.status})`);
+            continue;
+          }
+          if (!res.ok) throw new Error(`Ошибка OpenRouter (${res.status}). Проверьте ключ.`);
+          const data = await res.json();
+          return data.choices?.[0]?.message?.content || '';
+        }
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError || new Error('Все указанные ключи исчерпали лимит.');
   }
+
+  // Fallback: shared Supabase Edge Function ("Общий бесплатный Gemini")
+  if (state.supabase) {
+    const { data, error } = await state.supabase.functions.invoke('gemini-proxy', {
+      body: { prompt: promptText, systemPrompt: sysPrompt },
+    });
+    if (error) {
+      throw new Error('Общий ИИ пока не настроен на сервере Supabase. Вставьте свой ключ в ⚙ Настройки или используйте вкладку «Через вашу подписку».');
+    }
+    if (data?.text) return data.text;
+  }
+
+  throw new Error('Добавьте бесплатный ключ Gemini в ⚙ Настройки или перейдите на вкладку «Через вашу подписку».');
 }
 
 function insertIndentedListAsBranches(rawText, anchorNodeId = null) {
@@ -893,6 +945,7 @@ function bindEvents() {
     const node = board.nodes.find((n) => n.id === state.selectedNodeId);
     if (node) {
       document.getElementById('ai-prompt-input').value = node.title;
+      updateAiModeBadge();
       els.aiModal.classList.remove('hidden');
     }
   });
@@ -974,7 +1027,10 @@ function bindEvents() {
     showToast('Вы вышли из аккаунта');
   });
 
-  document.getElementById('btn-ai').addEventListener('click', () => els.aiModal.classList.remove('hidden'));
+  document.getElementById('btn-ai').addEventListener('click', () => {
+    updateAiModeBadge();
+    els.aiModal.classList.remove('hidden');
+  });
   document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
   document.getElementById('btn-open-settings-from-ai').addEventListener('click', () => {
     els.aiModal.classList.add('hidden');
@@ -1011,13 +1067,24 @@ function bindEvents() {
     }
   });
 
+  document.getElementById('btn-copy-gemini-open').addEventListener('click', async () => {
+    const board = getActiveBoard();
+    const selected = board.nodes.find((n) => n.id === state.selectedNodeId);
+    const topic = selected ? selected.title : board.title;
+    const cmd = `Разбей задачу «${topic}» на логическую цепочку шагов. Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без лишних объяснений.`;
+    await navigator.clipboard.writeText(cmd);
+    showToast('Команда скопирована! Открываю Gemini...');
+    window.open('https://gemini.google.com/app', '_blank', 'noopener');
+  });
+
   document.getElementById('btn-copy-chatgpt-prompt').addEventListener('click', async () => {
     const board = getActiveBoard();
     const selected = board.nodes.find((n) => n.id === state.selectedNodeId);
     const topic = selected ? selected.title : board.title;
     const cmd = `Разбей задачу «${topic}» на логическую цепочку шагов. Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без лишних объяснений.`;
     await navigator.clipboard.writeText(cmd);
-    showToast('Команда скопирована — вставьте её в ChatGPT!');
+    showToast('Команда скопирована! Открываю ChatGPT...');
+    window.open('https://chatgpt.com/', '_blank', 'noopener');
   });
 
   document.getElementById('btn-parse-chatgpt').addEventListener('click', () => {

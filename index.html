@@ -121,28 +121,32 @@
           <button class="icon-btn" data-close="ai-modal">✕</button>
         </div>
         <div class="modal-tabs">
-          <button class="tab-btn active" data-tab="ai-direct">Встроенный ИИ (Gemini / OpenRouter)</button>
-          <button class="tab-btn" data-tab="ai-chatgpt">Через бесплатный ChatGPT</button>
+          <button class="tab-btn active" data-tab="ai-direct">Встроенный ИИ</button>
+          <button class="tab-btn" data-tab="ai-chatgpt">Через вашу подписку (Gemini / ChatGPT)</button>
         </div>
 
         <!-- Tab 1: Direct API -->
         <div id="tab-ai-direct" class="tab-pane active">
+          <div id="ai-mode-badge" class="ai-mode-badge">
+            <span id="ai-mode-text">Активен: Общий бесплатный Gemini</span>
+            <button id="btn-open-settings-from-ai" class="link-btn">Настроить ключи →</button>
+          </div>
           <p class="muted-text">Опишите задачу или сырую мысль — ИИ разобьёт её на логическую цепочку карточек.</p>
           <textarea id="ai-prompt-input" class="text-area" rows="3" placeholder="Например: Сделать карточки товаров для Яндекса — от фото до публикации"></textarea>
           <div id="ai-direct-status" class="status-msg hidden"></div>
           <div class="modal-actions">
-            <button id="btn-ai-generate" class="primary-btn">Создать ветки с ИИ</button>
-            <button id="btn-open-settings-from-ai" class="secondary-btn">Настроить ключ</button>
+            <button id="btn-ai-generate" class="primary-btn full">✨ Создать ветки с ИИ</button>
           </div>
         </div>
 
-        <!-- Tab 2: Free ChatGPT Bridge -->
+        <!-- Tab 2: Browser Subscription Bridge -->
         <div id="tab-ai-chatgpt" class="tab-pane">
-          <p class="muted-text">1. Скопируйте готовую команду и вставьте в бесплатный ChatGPT (или любой ИИ-чат).<br/>2. Вставьте ответ сюда — он превратится в карточки с линиями!</p>
+          <p class="muted-text">1. Скопируйте команду и откройте вашу подписку (Gemini или ChatGPT) в браузере.<br/>2. Вставьте ответ сюда — он превратится в карточки с линиями!</p>
           <div class="modal-actions" style="margin-bottom: 12px;">
-            <button id="btn-copy-chatgpt-prompt" class="secondary-btn full">📋 Скопировать команду для ChatGPT</button>
+            <button id="btn-copy-gemini-open" class="secondary-btn" style="flex:1;">📋 В Gemini</button>
+            <button id="btn-copy-chatgpt-prompt" class="secondary-btn" style="flex:1;">📋 В ChatGPT</button>
           </div>
-          <textarea id="chatgpt-paste-input" class="text-area" rows="5" placeholder="Вставьте сюда ответ от ChatGPT (список с отступами)..."></textarea>
+          <textarea id="chatgpt-paste-input" class="text-area" rows="5" placeholder="Вставьте сюда ответ от Gemini или ChatGPT..."></textarea>
           <div class="modal-actions">
             <button id="btn-parse-chatgpt" class="primary-btn full">Превратить ответ в карточки</button>
           </div>
@@ -166,9 +170,12 @@
             <option value="gemini">Google Gemini (бесплатный ключ AI Studio)</option>
             <option value="openrouter">OpenRouter (бесплатные модели Llama / DeepSeek)</option>
           </select>
-          <label class="field-label">API-ключ (хранится только у вас)</label>
-          <input id="setting-ai-key" class="text-input" type="password" placeholder="Вставьте ключ..." />
-          <p class="hint-text">Бесплатный ключ Gemini можно взять на aistudio.google.com</p>
+          <label class="field-label">API-ключи (можно несколько с разных аккаунтов — каждый с новой строки)</label>
+          <textarea id="setting-ai-key" class="text-area" rows="3" placeholder="Вставьте один или несколько ключей...&#10;AIzaSy...&#10;AIzaSy..."></textarea>
+          <p class="hint-text">
+            Если на первом ключе закончится лимит, программа сама переключится на следующий.
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent-hover);">Получить бесплатный ключ Gemini →</a>
+          </p>
         </div>
 
         <div class="settings-section">
