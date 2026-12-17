@@ -2,11 +2,16 @@ const STORAGE_KEY = 'mindflow_data_v1';
 const SETTINGS_KEY = 'mindflow_settings_v1';
 const DEFAULT_SB_URL = 'https://pmctgzytlhubltqfnvju.supabase.co';
 const DEFAULT_SB_KEY = 'sb_publishable_5INgJW8rc0LQHFdewKmyMA_w9yq2I9k';
+const GOOGLE_CLIENT_ID = '1049074417684-81asb02vhf90ah5om73ohnt5c8i5h7af.apps.googleusercontent.com';
 
 const state = {
   boards: [],
   activeBoardId: null,
   selectedNodeId: null,
+  selectedNodeIds: new Set(),
+  toolMode: 'pan',
+  hideDone: false,
+  clipboard: [],
   view: { x: 120, y: 120, scale: 1 },
   settings: {
     theme: 'dark',
@@ -40,6 +45,11 @@ const els = {
   settingsModal: document.getElementById('settings-modal'),
   authModal: document.getElementById('auth-modal'),
   authBtnLabel: document.getElementById('auth-btn-label'),
+  selectionBox: document.getElementById('selection-box'),
+  selectionBar: document.getElementById('selection-bar'),
+  selectionCount: document.getElementById('selection-count'),
+  btnToolMode: document.getElementById('btn-tool-mode'),
+  btnHideDone: document.getElementById('btn-hide-done'),
   toast: document.getElementById('toast'),
 };
 
@@ -198,6 +208,17 @@ function renderTransform() {
   els.zoomLabel.textContent = `${Math.round(scale * 100)}%`;
 }
 
+function updateSelectionBar() {
+  if (!els.selectionBar) return;
+  const count = state.selectedNodeIds.size;
+  if (count > 0) {
+    els.selectionCount.textContent = `Выбрано: ${count}`;
+    els.selectionBar.classList.remove('hidden');
+  } else {
+    els.selectionBar.classList.add('hidden');
+  }
+}
+
 function renderNodes(board) {
   els.nodesLayer.innerHTML = '';
   const childrenMap = new Map();
@@ -209,8 +230,10 @@ function renderNodes(board) {
   }
 
   for (const node of board.nodes) {
+    if (state.hideDone && node.done) continue;
+    const isSelected = state.selectedNodeIds.has(node.id) || node.id === state.selectedNodeId;
     const card = document.createElement('div');
-    card.className = 'node-card' + (node.done ? ' done' : '') + (node.id === state.selectedNodeId ? ' selected' : '');
+    card.className = 'node-card' + (node.done ? ' done' : '') + (isSelected ? ' selected' : '');
     card.dataset.id = node.id;
     card.dataset.color = node.color || 'default';
     card.style.left = `${node.x}px`;
@@ -269,6 +292,7 @@ function renderNodes(board) {
     setupCardDrag(card, node, board);
     els.nodesLayer.appendChild(card);
   }
+  updateSelectionBar();
 }
 
 function renderEdges(board) {
@@ -278,8 +302,10 @@ function renderEdges(board) {
 
   for (const node of board.nodes) {
     if (!node.parentId) continue;
+    if (state.hideDone && node.done) continue;
     const parent = nodeMap.get(node.parentId);
     if (!parent) continue;
+    if (state.hideDone && parent.done) continue;
 
     const pEl = els.nodesLayer.querySelector(`[data-id="${parent.id}"]`);
     const cEl = els.nodesLayer.querySelector(`[data-id="${node.id}"]`);
@@ -345,26 +371,48 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 }
 
-// --- Card Drag & Canvas Pan/Zoom ---
+// --- Card Drag & Canvas Pan/Zoom/Marquee ---
 function setupCardDrag(card, node, board) {
   let startX = 0;
   let startY = 0;
-  let origX = 0;
-  let origY = 0;
   let dragging = false;
   let moved = false;
+  let origPositions = new Map();
 
   card.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
+
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      if (state.selectedNodeIds.has(node.id)) {
+        state.selectedNodeIds.delete(node.id);
+        if (state.selectedNodeId === node.id) {
+          state.selectedNodeId = state.selectedNodeIds.values().next().value || null;
+        }
+        renderNodes(board);
+        return;
+      } else {
+        state.selectedNodeIds.add(node.id);
+        state.selectedNodeId = node.id;
+      }
+    } else if (!state.selectedNodeIds.has(node.id)) {
+      state.selectedNodeIds = new Set([node.id]);
+      state.selectedNodeId = node.id;
+    } else {
+      state.selectedNodeId = node.id;
+    }
+
+    origPositions = new Map();
+    for (const id of state.selectedNodeIds) {
+      const n = board.nodes.find((item) => item.id === id);
+      if (n) origPositions.set(id, { x: n.x, y: n.y });
+    }
+
     dragging = true;
     moved = false;
     startX = e.clientX;
     startY = e.clientY;
-    origX = node.x;
-    origY = node.y;
     card.setPointerCapture(e.pointerId);
-    state.selectedNodeId = node.id;
   });
 
   card.addEventListener('pointermove', (e) => {
@@ -372,10 +420,17 @@ function setupCardDrag(card, node, board) {
     const dx = (e.clientX - startX) / state.view.scale;
     const dy = (e.clientY - startY) / state.view.scale;
     if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-    node.x = Math.round(origX + dx);
-    node.y = Math.round(origY + dy);
-    card.style.left = `${node.x}px`;
-    card.style.top = `${node.y}px`;
+    for (const [id, orig] of origPositions.entries()) {
+      const n = board.nodes.find((item) => item.id === id);
+      if (!n) continue;
+      n.x = Math.round(orig.x + dx);
+      n.y = Math.round(orig.y + dy);
+      const el = els.nodesLayer.querySelector(`[data-id="${id}"]`);
+      if (el) {
+        el.style.left = `${n.x}px`;
+        el.style.top = `${n.y}px`;
+      }
+    }
     renderEdges(board);
   });
 
@@ -384,13 +439,23 @@ function setupCardDrag(card, node, board) {
     dragging = false;
     card.releasePointerCapture(e.pointerId);
     if (moved) {
-      const movedX = node.x;
-      const movedY = node.y;
-      node.x = origX;
-      node.y = origY;
+      const movedPositions = new Map();
+      for (const [id, orig] of origPositions.entries()) {
+        const n = board.nodes.find((item) => item.id === id);
+        if (n) {
+          movedPositions.set(id, { x: n.x, y: n.y });
+          n.x = orig.x;
+          n.y = orig.y;
+        }
+      }
       pushUndo();
-      node.x = movedX;
-      node.y = movedY;
+      for (const [id, pos] of movedPositions.entries()) {
+        const n = board.nodes.find((item) => item.id === id);
+        if (n) {
+          n.x = pos.x;
+          n.y = pos.y;
+        }
+      }
       board.updatedAt = Date.now();
       saveLocal();
     } else {
@@ -405,36 +470,147 @@ function setupCardDrag(card, node, board) {
 }
 
 function setupViewportPanZoom() {
-  let panning = false;
+  const activePointers = new Map();
+  let mode = null; // 'pan' | 'select' | 'pinch'
   let startX = 0;
   let startY = 0;
   let origX = 0;
   let origY = 0;
+  let lastPinchDist = 0;
+  let rightDragged = false;
+
+  els.viewport.addEventListener('contextmenu', (e) => {
+    if (rightDragged) {
+      e.preventDefault();
+      rightDragged = false;
+    }
+  });
 
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls')) return;
-    panning = true;
-    els.viewport.classList.add('panning');
+    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls') || e.target.closest('.selection-bar')) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointers.size === 2) {
+      mode = 'pinch';
+      els.selectionBox?.classList.add('hidden');
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      return;
+    }
+
+    const useSelect = ((state.toolMode === 'select' && e.button === 0) || (e.shiftKey && e.button === 0)) && e.button !== 2 && e.button !== 1;
+    mode = useSelect ? 'select' : 'pan';
     startX = e.clientX;
     startY = e.clientY;
     origX = state.view.x;
     origY = state.view.y;
+    rightDragged = false;
+
+    if (mode === 'pan') {
+      els.viewport.classList.add('panning');
+    } else if (els.selectionBox) {
+      els.selectionBox.style.left = `${startX}px`;
+      els.selectionBox.style.top = `${startY}px`;
+      els.selectionBox.style.width = '0px';
+      els.selectionBox.style.height = '0px';
+      els.selectionBox.classList.remove('hidden');
+    }
     els.viewport.setPointerCapture(e.pointerId);
   });
 
   els.viewport.addEventListener('pointermove', (e) => {
-    if (!panning) return;
-    state.view.x = origX + (e.clientX - startX);
-    state.view.y = origY + (e.clientY - startY);
-    renderTransform();
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (mode === 'pinch' && activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (lastPinchDist > 0 && dist > 0) {
+        const factor = dist / lastPinchDist;
+        const newScale = Math.min(2.2, Math.max(0.35, state.view.scale * factor));
+        const rect = els.viewport.getBoundingClientRect();
+        const mx = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const my = (pts[0].y + pts[1].y) / 2 - rect.top;
+        state.view.x = mx - ((mx - state.view.x) * newScale) / state.view.scale;
+        state.view.y = my - ((my - state.view.y) * newScale) / state.view.scale;
+        state.view.scale = newScale;
+        renderTransform();
+      }
+      lastPinchDist = dist;
+      return;
+    }
+
+    if (mode === 'pan') {
+      if (e.buttons === 2 && (Math.abs(e.clientX - startX) > 4 || Math.abs(e.clientY - startY) > 4)) {
+        rightDragged = true;
+      }
+      state.view.x = origX + (e.clientX - startX);
+      state.view.y = origY + (e.clientY - startY);
+      renderTransform();
+    } else if (mode === 'select' && els.selectionBox) {
+      const left = Math.min(startX, e.clientX);
+      const top = Math.min(startY, e.clientY);
+      const width = Math.abs(e.clientX - startX);
+      const height = Math.abs(e.clientY - startY);
+      els.selectionBox.style.left = `${left}px`;
+      els.selectionBox.style.top = `${top}px`;
+      els.selectionBox.style.width = `${width}px`;
+      els.selectionBox.style.height = `${height}px`;
+    }
   });
 
-  els.viewport.addEventListener('pointerup', (e) => {
-    if (!panning) return;
-    panning = false;
-    els.viewport.classList.remove('panning');
-    els.viewport.releasePointerCapture(e.pointerId);
-  });
+  function endPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (mode === 'pinch') {
+      if (activePointers.size < 2) mode = null;
+      return;
+    }
+    if (!mode) return;
+
+    const dx = Math.abs(e.clientX - startX);
+    const dy = Math.abs(e.clientY - startY);
+
+    if (mode === 'pan') {
+      els.viewport.classList.remove('panning');
+      if (dx < 4 && dy < 4 && !e.shiftKey) {
+        state.selectedNodeIds.clear();
+        state.selectedNodeId = null;
+        renderNodes(getActiveBoard());
+      }
+    } else if (mode === 'select') {
+      els.selectionBox?.classList.add('hidden');
+      if (dx < 4 && dy < 4) {
+        if (!e.shiftKey) {
+          state.selectedNodeIds.clear();
+          state.selectedNodeId = null;
+        }
+      } else {
+        const box = {
+          left: Math.min(startX, e.clientX),
+          top: Math.min(startY, e.clientY),
+          right: Math.max(startX, e.clientX),
+          bottom: Math.max(startY, e.clientY),
+        };
+        if (!e.shiftKey) state.selectedNodeIds.clear();
+        els.nodesLayer.querySelectorAll('.node-card').forEach((cardEl) => {
+          const r = cardEl.getBoundingClientRect();
+          const hits = !(r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom);
+          if (hits) {
+            state.selectedNodeIds.add(cardEl.dataset.id);
+            state.selectedNodeId = cardEl.dataset.id;
+          }
+        });
+      }
+      renderNodes(getActiveBoard());
+    }
+
+    mode = null;
+    try { els.viewport.releasePointerCapture(e.pointerId); } catch {}
+  }
+
+  els.viewport.addEventListener('pointerup', endPointer);
+  els.viewport.addEventListener('pointercancel', endPointer);
 
   els.viewport.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -508,12 +684,90 @@ function deleteNodeSubtree(nodeId) {
   }
   board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
   board.updatedAt = Date.now();
+  for (const id of toDelete) state.selectedNodeIds.delete(id);
   if (toDelete.has(state.selectedNodeId)) {
     state.selectedNodeId = null;
     els.cardDrawer.classList.add('hidden');
   }
   saveLocal();
   renderAll();
+}
+
+function selectAllNodes() {
+  const board = getActiveBoard();
+  if (!board) return;
+  const visible = board.nodes.filter((n) => !(state.hideDone && n.done));
+  state.selectedNodeIds = new Set(visible.map((n) => n.id));
+  state.selectedNodeId = visible[visible.length - 1]?.id || null;
+  renderNodes(board);
+  showToast(`Выбрано карточек: ${state.selectedNodeIds.size}`);
+}
+
+function deleteSelectedNodes() {
+  if (!state.selectedNodeIds.size) return;
+  pushUndo();
+  const board = getActiveBoard();
+  const toDelete = new Set(state.selectedNodeIds);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const n of board.nodes) {
+      if (n.parentId && toDelete.has(n.parentId) && !toDelete.has(n.id)) {
+        toDelete.add(n.id);
+        changed = true;
+      }
+    }
+  }
+  const count = toDelete.size;
+  board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
+  board.updatedAt = Date.now();
+  state.selectedNodeIds.clear();
+  state.selectedNodeId = null;
+  els.cardDrawer.classList.add('hidden');
+  saveLocal();
+  renderAll();
+  showToast(`Удалено карточек: ${count}`);
+}
+
+function copySelectedNodes() {
+  if (!state.selectedNodeIds.size) return;
+  const board = getActiveBoard();
+  state.clipboard = board.nodes
+    .filter((n) => state.selectedNodeIds.has(n.id))
+    .map((n) => ({ ...n }));
+  showToast(`Скопировано: ${state.clipboard.length}`);
+}
+
+function pasteClipboardNodes() {
+  if (!state.clipboard.length) {
+    showToast('Буфер пуст — сначала скопируйте карточки');
+    return;
+  }
+  pushUndo();
+  const board = getActiveBoard();
+  const idMap = new Map();
+  for (const item of state.clipboard) {
+    idMap.set(item.id, uid());
+  }
+  const newIds = new Set();
+  for (const item of state.clipboard) {
+    const newId = idMap.get(item.id);
+    const newParent = item.parentId && idMap.has(item.parentId) ? idMap.get(item.parentId) : null;
+    board.nodes.push({
+      ...item,
+      id: newId,
+      parentId: newParent,
+      x: item.x + 40,
+      y: item.y + 40,
+    });
+    newIds.add(newId);
+  }
+  state.selectedNodeIds = newIds;
+  state.selectedNodeId = Array.from(newIds).pop() || null;
+  board.updatedAt = Date.now();
+  saveLocal();
+  renderAll();
+  showToast(`Вставлено: ${newIds.size}`);
 }
 
 function openCardDrawer(nodeId) {
@@ -690,6 +944,66 @@ function insertIndentedListAsBranches(rawText, anchorNodeId = null) {
   return created;
 }
 
+async function generateNoncePair() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const rawNonce = btoa(String.fromCharCode(...bytes));
+  const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
+  const hashedNonce = Array.from(new Uint8Array(hashBuffer)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { rawNonce, hashedNonce };
+}
+
+async function renderGoogleSignInButton(attempt = 0) {
+  const container = document.getElementById('google-gsi-btn');
+  if (!container) return;
+
+  if (!window.google?.accounts?.id) {
+    if (attempt < 5) {
+      setTimeout(() => renderGoogleSignInButton(attempt + 1), 400);
+    } else {
+      container.innerHTML = '<span class="muted-text">Не удалось загрузить кнопку Google.</span>';
+    }
+    return;
+  }
+
+  const { rawNonce, hashedNonce } = await generateNoncePair();
+  window.google.accounts.id.initialize({
+    client_id: GOOGLE_CLIENT_ID,
+    nonce: hashedNonce,
+    callback: async (response) => {
+      const statusEl = document.getElementById('auth-status');
+      if (!state.supabase) {
+        statusEl.textContent = 'Облако ещё подключается, попробуйте через секунду.';
+        statusEl.classList.remove('hidden');
+        return;
+      }
+      statusEl.textContent = 'Входим через Google...';
+      statusEl.classList.remove('hidden');
+      const { error } = await state.supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: response.credential,
+        nonce: rawNonce,
+      });
+      if (error) {
+        statusEl.textContent = error.message;
+      } else {
+        statusEl.classList.add('hidden');
+        els.authModal.classList.add('hidden');
+        showToast('Вы вошли через Google!');
+      }
+    },
+  });
+
+  container.innerHTML = '';
+  window.google.accounts.id.renderButton(container, {
+    theme: state.settings.theme === 'dark' ? 'filled_black' : 'outline',
+    size: 'large',
+    width: Math.min(340, container.offsetWidth || 320),
+    text: 'signin_with',
+    shape: 'rectangular',
+    locale: 'ru',
+  });
+}
+
 // --- Supabase Cloud Sync & Auth ---
 function setSyncStatus(mode, label) {
   els.syncPill.className = `sync-pill ${mode}`;
@@ -700,14 +1014,31 @@ function updateAuthUI() {
   const loggedOutEl = document.getElementById('auth-logged-out');
   const loggedInEl = document.getElementById('auth-logged-in');
   const emailEl = document.getElementById('auth-user-email');
+  const authBtn = document.getElementById('btn-auth');
+  const avatarEl = document.getElementById('auth-avatar');
 
   if (state.user) {
-    els.authBtnLabel.textContent = state.user.email.split('@')[0];
+    const avatarUrl = state.user.user_metadata?.avatar_url || state.user.user_metadata?.picture;
+    const displayName = state.user.user_metadata?.full_name?.split(' ')[0] || state.user.email.split('@')[0];
+    els.authBtnLabel.textContent = displayName;
+    if (avatarEl && authBtn && avatarUrl) {
+      avatarEl.src = avatarUrl;
+      avatarEl.classList.remove('hidden');
+      authBtn.classList.add('has-avatar');
+    } else if (avatarEl && authBtn) {
+      avatarEl.classList.add('hidden');
+      authBtn.classList.remove('has-avatar');
+    }
     loggedOutEl.classList.add('hidden');
     loggedInEl.classList.remove('hidden');
     emailEl.textContent = state.user.email;
   } else {
     els.authBtnLabel.textContent = 'Войти';
+    if (avatarEl && authBtn) {
+      avatarEl.src = '';
+      avatarEl.classList.add('hidden');
+      authBtn.classList.remove('has-avatar');
+    }
     loggedOutEl.classList.remove('hidden');
     loggedInEl.classList.add('hidden');
   }
@@ -846,12 +1177,64 @@ function bindEvents() {
   document.getElementById('btn-add-root')?.addEventListener('click', addRootNode);
   document.getElementById('btn-undo')?.addEventListener('click', undo);
   document.getElementById('btn-auto-layout')?.addEventListener('click', autoLayoutBoard);
+
+  els.btnToolMode?.addEventListener('click', () => {
+    state.toolMode = state.toolMode === 'pan' ? 'select' : 'pan';
+    els.btnToolMode.textContent = state.toolMode === 'pan' ? '✋' : '⬚';
+    els.btnToolMode.classList.toggle('active-tool', state.toolMode === 'select');
+    els.viewport.classList.toggle('select-mode', state.toolMode === 'select');
+    showToast(state.toolMode === 'select' ? 'Режим выделения рамкой' : 'Режим перемещения (рука)');
+  });
+
+  els.btnHideDone?.addEventListener('click', () => {
+    state.hideDone = !state.hideDone;
+    els.btnHideDone.classList.toggle('active-tool', state.hideDone);
+    renderAll();
+    showToast(state.hideDone ? 'Выполненные скрыты' : 'Показаны все карточки');
+  });
+
+  document.getElementById('btn-sel-copy')?.addEventListener('click', copySelectedNodes);
+  document.getElementById('btn-sel-paste')?.addEventListener('click', pasteClipboardNodes);
+  document.getElementById('btn-sel-delete')?.addEventListener('click', deleteSelectedNodes);
+  document.getElementById('btn-sel-clear')?.addEventListener('click', () => {
+    state.selectedNodeIds.clear();
+    state.selectedNodeId = null;
+    renderNodes(getActiveBoard());
+  });
+
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+
+    if (ctrl && key === 'z') {
       e.preventDefault();
       undo();
+    } else if (ctrl && key === 'a') {
+      e.preventDefault();
+      selectAllNodes();
+    } else if (ctrl && key === 'c') {
+      if (state.selectedNodeIds.size) {
+        e.preventDefault();
+        copySelectedNodes();
+      }
+    } else if (ctrl && key === 'v') {
+      if (state.clipboard.length) {
+        e.preventDefault();
+        pasteClipboardNodes();
+      }
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (state.selectedNodeIds.size) {
+        e.preventDefault();
+        deleteSelectedNodes();
+      }
+    } else if (e.key === 'Escape') {
+      state.selectedNodeIds.clear();
+      state.selectedNodeId = null;
+      els.cardDrawer.classList.add('hidden');
+      renderNodes(getActiveBoard());
     }
   });
   document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
@@ -953,22 +1336,7 @@ function bindEvents() {
   document.getElementById('btn-auth')?.addEventListener('click', () => {
     updateAuthUI();
     els.authModal.classList.remove('hidden');
-  });
-  document.getElementById('btn-google-login')?.addEventListener('click', async () => {
-    const statusEl = document.getElementById('auth-status');
-    if (!state.supabase) {
-      statusEl.textContent = 'Сначала укажите Supabase URL и Anon Key в Настройках (⚙).';
-      statusEl.classList.remove('hidden');
-      return;
-    }
-    const { error } = await state.supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin + window.location.pathname },
-    });
-    if (error) {
-      statusEl.textContent = error.message;
-      statusEl.classList.remove('hidden');
-    }
+    if (!state.user) renderGoogleSignInButton();
   });
   document.getElementById('btn-login')?.addEventListener('click', async () => {
     const email = document.getElementById('auth-email').value.trim();

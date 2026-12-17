@@ -147,6 +147,18 @@ html, body, #app {
   background: var(--border);
 }
 
+.auth-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.pill-btn.has-avatar {
+  padding: 0 10px 0 5px;
+}
+
 .sync-pill {
   display: inline-flex;
   align-items: center;
@@ -194,6 +206,51 @@ html, body, #app {
 
 .canvas-viewport.panning {
   cursor: grabbing;
+}
+
+.canvas-viewport.select-mode {
+  cursor: crosshair;
+}
+
+.selection-box {
+  position: fixed;
+  border: 1.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  pointer-events: none;
+  z-index: 25;
+  border-radius: 6px;
+}
+
+.selection-bar {
+  position: fixed;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  z-index: 28;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.icon-btn.active-tool {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.node-btn.danger-inline {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
 }
 
 .canvas-world {
@@ -590,6 +647,13 @@ html, body, #app {
 .secondary-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .accent-btn { background: color-mix(in srgb, var(--accent) 20%, var(--surface-2)); color: var(--accent-hover); border: 1px solid var(--accent); }
 .danger-btn { background: color-mix(in srgb, var(--danger) 15%, var(--surface-2)); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); }
+
+.google-gsi-wrap {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
 
 .google-btn {
   height: 42px;

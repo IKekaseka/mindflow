@@ -7,7 +7,8 @@
   <title>МыслеКарта — Карточки, линии и галочки</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div id="app">
@@ -27,6 +28,7 @@
         </div>
 
         <button id="btn-auth" class="pill-btn secondary-pill" title="Аккаунт">
+          <img id="auth-avatar" class="auth-avatar hidden" alt="" referrerpolicy="no-referrer" />
           <span id="auth-btn-label">Войти</span>
         </button>
 
@@ -52,6 +54,15 @@
         <div id="nodes-layer" class="nodes-layer"></div>
       </div>
 
+      <div id="selection-box" class="selection-box hidden"></div>
+      <div id="selection-bar" class="selection-bar hidden">
+        <span id="selection-count">Выбрано: 0</span>
+        <button id="btn-sel-copy" class="node-btn" title="Копировать (Ctrl+C)">Копировать</button>
+        <button id="btn-sel-paste" class="node-btn" title="Вставить (Ctrl+V)">Вставить</button>
+        <button id="btn-sel-delete" class="node-btn danger-inline" title="Удалить (Delete)">Удалить</button>
+        <button id="btn-sel-clear" class="icon-btn small" title="Снять выделение (Esc)">✕</button>
+      </div>
+
       <!-- Bottom Floating Controls -->
       <div class="bottom-controls">
         <button id="btn-add-root" class="fab-btn" title="Новая отдельная карточка">
@@ -59,6 +70,8 @@
           <span>Карточка</span>
         </button>
         <div class="zoom-controls">
+          <button id="btn-tool-mode" class="icon-btn small" title="Режим: Рука / Выделение рамкой (или Shift + мышь)">✋</button>
+          <button id="btn-hide-done" class="icon-btn small" title="Скрыть или показать выполненные">👁</button>
           <button id="btn-undo" class="icon-btn small" title="Отменить (Ctrl+Z)">↶</button>
           <button id="btn-auto-layout" class="icon-btn small" title="Выровнять схему ровным деревом">⫶</button>
           <button id="btn-zoom-out" class="icon-btn small" title="Уменьшить">−</button>
@@ -196,10 +209,7 @@
 
         <div id="auth-logged-out">
           <p class="muted-text">Войдите или создайте аккаунт, чтобы ваши схемы и галочки автоматически синхронизировались между ПК и Android.</p>
-          <button id="btn-google-login" class="google-btn full">
-            <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 8.9 0 11.1 0 13.5s.6 4.6 1.6 6.5l3.7-2.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.4 7.4 24 12 24z"/></svg>
-            <span>Войти через Google</span>
-          </button>
+          <div id="google-gsi-btn" class="google-gsi-wrap"></div>
           <div class="auth-divider"><span>или по почте</span></div>
           <label class="field-label">Почта (Email)</label>
           <input id="auth-email" class="text-input" type="email" placeholder="you@example.com" />
@@ -227,6 +237,6 @@
     <div id="toast" class="toast hidden"></div>
   </div>
 
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>
