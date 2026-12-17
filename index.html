@@ -163,12 +163,13 @@
           <button class="icon-btn" data-close="settings-modal">✕</button>
         </div>
 
-        <div class="settings-section">
-          <h3>🤖 ИИ-провайдер (бесплатные ключи)</h3>
+        <div class="settings-section" style="border-bottom:none; margin-bottom:0; padding-bottom:4px;">
+          <h3>🤖 Настройки ИИ (по желанию)</h3>
+          <p class="muted-text">По умолчанию работает общий ИИ. Здесь можно указать свой личный ключ, если нужно.</p>
           <label class="field-label">Провайдер</label>
           <select id="setting-ai-provider" class="text-input">
-            <option value="gemini">Google Gemini (бесплатный ключ AI Studio)</option>
-            <option value="openrouter">OpenRouter (бесплатные модели Llama / DeepSeek)</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="openrouter">OpenRouter (Llama / DeepSeek)</option>
           </select>
           <label class="field-label">API-ключи (можно несколько с разных аккаунтов — каждый с новой строки)</label>
           <textarea id="setting-ai-key" class="text-area" rows="3" placeholder="Вставьте один или несколько ключей...&#10;AIzaSy...&#10;AIzaSy..."></textarea>
@@ -176,16 +177,6 @@
             Если на первом ключе закончится лимит, программа сама переключится на следующий.
             <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent-hover);">Получить бесплатный ключ Gemini →</a>
           </p>
-        </div>
-
-        <div class="settings-section">
-          <h3>☁️ Синхронизация ПК ↔ Android (Supabase)</h3>
-          <p class="muted-text">Укажите данные бесплатного проекта Supabase — после этого заработает кнопка «Войти» (почта + пароль) и общая база для ПК и телефона.</p>
-          <label class="field-label">Supabase Project URL</label>
-          <input id="setting-sb-url" class="text-input" type="text" placeholder="https://xxxxx.supabase.co" />
-          <label class="field-label">Supabase Anon Key</label>
-          <input id="setting-sb-key" class="text-input" type="password" placeholder="eyJ..." />
-          <div id="sb-status" class="status-msg hidden"></div>
         </div>
 
         <div class="modal-actions">
@@ -218,9 +209,6 @@
           <div class="modal-actions">
             <button id="btn-login" class="primary-btn">Войти</button>
             <button id="btn-signup" class="secondary-btn">Зарегистрироваться</button>
-          </div>
-          <div class="modal-actions" style="margin-top:8px;">
-            <button id="btn-auth-open-settings" class="secondary-btn full">⚙ Настроить подключение Supabase</button>
           </div>
         </div>
 

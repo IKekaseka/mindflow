@@ -68,7 +68,7 @@ function createDefaultData() {
         title: 'Новая схема',
         updatedAt: Date.now(),
         nodes: [
-          { id: rootId, parentId: null, title: 'Главная идея', note: 'Нажмите ✎ для заметки или «+ Ветка» для нового шага', done: false, color: 'indigo', x: 120, y: 180 },
+          { id: rootId, parentId: null, title: 'Главная идея', note: 'Нажмите ✎ для заметки или «+ Ветка» для нового шага', done: false, color: 'default', x: 120, y: 180 },
         ],
       },
     ],
@@ -951,10 +951,6 @@ function bindEvents() {
     updateAuthUI();
     els.authModal.classList.remove('hidden');
   });
-  document.getElementById('btn-auth-open-settings').addEventListener('click', () => {
-    els.authModal.classList.add('hidden');
-    openSettingsModal();
-  });
   document.getElementById('btn-google-login').addEventListener('click', async () => {
     const statusEl = document.getElementById('auth-status');
     if (!state.supabase) {
@@ -1095,20 +1091,15 @@ function bindEvents() {
   document.getElementById('btn-save-settings').addEventListener('click', () => {
     state.settings.aiProvider = document.getElementById('setting-ai-provider').value;
     state.settings.aiKey = document.getElementById('setting-ai-key').value.trim();
-    state.settings.sbUrl = document.getElementById('setting-sb-url').value.trim();
-    state.settings.sbKey = document.getElementById('setting-sb-key').value.trim();
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     els.settingsModal.classList.add('hidden');
     showToast('Настройки сохранены');
-    initSupabase();
   });
 }
 
 function openSettingsModal() {
   document.getElementById('setting-ai-provider').value = state.settings.aiProvider;
   document.getElementById('setting-ai-key').value = state.settings.aiKey;
-  document.getElementById('setting-sb-url').value = state.settings.sbUrl;
-  document.getElementById('setting-sb-key').value = state.settings.sbKey;
   els.settingsModal.classList.remove('hidden');
 }
 
