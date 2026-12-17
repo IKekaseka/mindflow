@@ -412,7 +412,7 @@ function setupViewportPanZoom() {
   let origY = 0;
 
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node-card')) return;
+    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls')) return;
     panning = true;
     els.viewport.classList.add('panning');
     startX = e.clientX;
