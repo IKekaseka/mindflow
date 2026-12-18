@@ -1654,6 +1654,9 @@ function setupCardDrag(card, node, board) {
       saveLocal();
     } else {
       renderNodes(board);
+      if (state.selectedNodeIds.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('button, a, input, textarea, video')) {
+        openCardDrawer(node.id);
+      }
     }
   }
 
