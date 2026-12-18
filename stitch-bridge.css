@@ -551,3 +551,26 @@ html.dark .node-card:hover {
   background: var(--surface);
   text-align: center;
 }
+
+/* Dark mode hover fix for Stitch Tailwind surface-container-low/container */
+html.dark .hover\:bg-surface-container-low:hover {
+  background-color: #1f252a !important;
+}
+
+html.dark .hover\:bg-surface-container:hover {
+  background-color: #262d33 !important;
+}
+
+html.dark .hover\:text-on-surface:hover {
+  color: #f1f5f9 !important;
+}
+
+/* Compact avatar pill when signed in (matches Stitch [avatar] v) */
+#btn-auth.has-avatar {
+  padding: 4px 8px 4px 4px !important;
+  gap: 4px !important;
+}
+
+#btn-auth.has-avatar #auth-btn-label {
+  display: none !important;
+}

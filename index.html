@@ -574,29 +574,42 @@
 
     <div id="auth-modal" class="modal hidden">
       <div class="modal-backdrop" data-close="auth-modal"></div>
-      <div class="modal-card">
-        <div class="modal-header">
-          <h2>Account &amp; Sync</h2>
-          <button class="icon-btn" data-close="auth-modal" type="button">✕</button>
+      <div class="modal-card !w-[420px] !p-6 !rounded-2xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-title-md font-semibold text-on-surface">Account &amp; Sync</h2>
+          <button class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-close="auth-modal" type="button">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
         </div>
-        <div id="auth-logged-out">
-          <p class="muted-text">Sign in to sync your encrypted boards and tasks across Desktop and Android.</p>
-          <div id="google-gsi-btn" class="google-gsi-wrap"></div>
-          <label class="field-label">Email</label>
-          <input id="auth-email" class="text-input" type="email" placeholder="you@example.com" />
-          <label class="field-label">Password</label>
-          <input id="auth-password" class="text-input" type="password" placeholder="••••••" />
+        <div id="auth-logged-out" class="space-y-4">
+          <p class="text-body-sm text-on-surface-variant leading-relaxed">Sign in to sync your encrypted boards and tasks across Desktop and Android.</p>
+          <div id="google-gsi-btn" class="flex justify-center min-h-[44px]"></div>
+          <div class="flex items-center gap-3 text-[11px] uppercase tracking-wider text-on-surface-variant">
+            <span class="flex-1 h-px bg-outline-variant/60"></span>
+            <span>or with email</span>
+            <span class="flex-1 h-px bg-outline-variant/60"></span>
+          </div>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-label-md text-on-surface-variant mb-1.5" for="auth-email">Email</label>
+              <input id="auth-email" class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2 text-body-md text-on-surface focus:outline-none transition-colors" type="email" placeholder="you@example.com" />
+            </div>
+            <div>
+              <label class="block text-label-md text-on-surface-variant mb-1.5" for="auth-password">Password</label>
+              <input id="auth-password" class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2 text-body-md text-on-surface focus:outline-none transition-colors" type="password" placeholder="••••••" />
+            </div>
+          </div>
           <div id="auth-status" class="status-msg hidden"></div>
-          <div class="modal-actions">
-            <button id="btn-login" class="primary-btn" type="button">Sign in</button>
-            <button id="btn-signup" class="secondary-btn" type="button">Sign up</button>
+          <div class="flex items-center gap-2.5 pt-1">
+            <button id="btn-login" class="flex-1 py-2 px-4 rounded-lg bg-primary text-on-primary text-label-md font-medium hover:brightness-105 active:scale-95 transition-all" type="button">Sign in</button>
+            <button id="btn-signup" class="flex-1 py-2 px-4 rounded-lg bg-surface-container-low border border-outline-variant/70 text-label-md font-medium text-on-surface hover:bg-surface-container active:scale-95 transition-all" type="button">Sign up</button>
           </div>
         </div>
-        <div id="auth-logged-in" class="hidden">
-          <p class="muted-text">Signed in as: <strong id="auth-user-email"></strong></p>
-          <div class="modal-actions">
-            <button id="btn-sync-now" class="primary-btn" type="button">Sync now</button>
-            <button id="btn-logout" class="danger-btn" type="button">Sign out</button>
+        <div id="auth-logged-in" class="hidden space-y-4">
+          <p class="text-body-sm text-on-surface-variant">Signed in as: <strong id="auth-user-email" class="text-on-surface"></strong></p>
+          <div class="flex items-center gap-2.5">
+            <button id="btn-sync-now" class="flex-1 py-2 px-4 rounded-lg bg-primary text-on-primary text-label-md font-medium hover:brightness-105 active:scale-95 transition-all" type="button">Sync now</button>
+            <button id="btn-logout" class="flex-1 py-2 px-4 rounded-lg bg-error-container/40 border border-error/40 text-error text-label-md font-medium hover:bg-error-container/60 active:scale-95 transition-all dark:text-red-400" type="button">Sign out</button>
           </div>
         </div>
       </div>

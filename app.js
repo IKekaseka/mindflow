@@ -3733,10 +3733,10 @@ async function renderGoogleSignInButton(attempt = 0) {
   window.google.accounts.id.renderButton(container, {
     theme: state.settings.theme === 'dark' ? 'filled_black' : 'outline',
     size: 'large',
-    width: Math.min(340, container.offsetWidth || 320),
-    text: 'signin_with',
-    shape: 'rectangular',
-    locale: 'ru',
+    width: 372,
+    text: 'continue_with',
+    shape: 'pill',
+    locale: 'en',
   });
 }
 
