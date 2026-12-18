@@ -34,16 +34,20 @@ html.dark {
 
 .canvas-world {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
   transform-origin: 0 0;
   pointer-events: none;
 }
 
 .edges-layer {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: -5000px;
+  left: -5000px;
+  width: 10000px;
+  height: 10000px;
   overflow: visible;
   pointer-events: none;
 }
@@ -51,20 +55,33 @@ html.dark {
 .nodes-layer,
 .cursors-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   pointer-events: none;
 }
 
 .edge-path {
   fill: none;
   stroke: #c2c6d6;
-  stroke-width: 2px;
+  stroke-width: 2.2px;
+  stroke-linecap: round;
   transition: stroke 0.15s ease;
 }
 
 html.dark .edge-path {
   stroke: rgba(255, 255, 255, 0.18);
 }
+
+.edge-path.done {
+  stroke: var(--emerald);
+  opacity: 0.7;
+}
+
+.edge-path[data-color="indigo"] { stroke: var(--accent); opacity: 0.78; }
+.edge-path[data-color="emerald"] { stroke: var(--emerald); opacity: 0.78; }
+.edge-path[data-color="amber"] { stroke: var(--amber); opacity: 0.8; }
+.edge-path[data-color="rose"] { stroke: var(--rose); opacity: 0.8; }
+.edge-path[data-color="violet"] { stroke: var(--violet); opacity: 0.78; }
 
 .edge-path.selected-edge {
   stroke: #3b82f6 !important;
