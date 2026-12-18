@@ -1,6 +1,6 @@
 {
-  "name": "МыслеКарта — Схемы и задачи",
-  "short_name": "МыслеКарта",
+  "name": "Mindflow",
+  "short_name": "Mindflow",
   "description": "Простой визуальный планировщик с карточками, линиями и галочками для ПК и Android",
   "start_url": "./index.html",
   "display": "standalone",

@@ -1,242 +1,643 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark">
+<html class="dark" lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#0f1117" />
-  <title>МыслеКарта — Карточки, линии и галочки</title>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport" />
+  <meta name="theme-color" content="#101417" />
+  <title>Mindflow</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link href="https://fonts.googleapis.com" rel="preconnect" />
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary": "#ffffff",
+            "on-secondary-fixed": "#001a42",
+            "inverse-surface": "#213145",
+            "inverse-primary": "#adc6ff",
+            "on-secondary-container": "#405682",
+            "surface-container-lowest": "#ffffff",
+            "tertiary": "#924700",
+            "secondary-fixed": "#d8e2ff",
+            "primary": "#3b82f6",
+            "inverse-on-surface": "#eaf1ff",
+            "on-primary-fixed": "#001a42",
+            "on-error": "#ffffff",
+            "on-surface-variant": "#424754",
+            "secondary-container": "#b6ccff",
+            "error": "#ba1a1a",
+            "secondary-fixed-dim": "#b1c6f9",
+            "primary-fixed-dim": "#adc6ff",
+            "on-primary-fixed-variant": "#004395",
+            "on-surface": "#0b1c30",
+            "surface-tint": "#005ac2",
+            "surface": "#f8f9ff",
+            "secondary": "#495e8a",
+            "on-secondary-fixed-variant": "#304671",
+            "on-tertiary-container": "#fffbff",
+            "surface-container": "#e5eeff",
+            "error-container": "#ffdad6",
+            "primary-fixed": "#d8e2ff",
+            "surface-container-highest": "#d3e4fe",
+            "on-background": "#0b1c30",
+            "outline": "#727785",
+            "primary-container": "#3b82f6",
+            "surface-container-low": "#eff4ff",
+            "outline-variant": "#c2c6d6",
+            "on-tertiary-fixed-variant": "#723600",
+            "on-tertiary-fixed": "#311400",
+            "on-tertiary": "#ffffff",
+            "on-secondary": "#ffffff",
+            "tertiary-fixed": "#ffdcc6",
+            "surface-variant": "#d3e4fe",
+            "on-primary-container": "#ffffff",
+            "surface-bright": "#f8f9ff",
+            "surface-dim": "#cbdbf5",
+            "background": "#f8f9ff",
+            "tertiary-fixed-dim": "#ffb786",
+            "surface-container-high": "#dce9ff",
+            "tertiary-container": "#b75b00",
+            "on-error-container": "#93000a"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "fontFamily": {
+            "title-lg": ["Inter"],
+            "headline-lg": ["Inter"],
+            "body-lg": ["Inter"],
+            "label-lg": ["Inter"],
+            "label-md": ["Inter"],
+            "label-sm": ["Inter"],
+            "title-md": ["Inter"],
+            "body-sm": ["Inter"],
+            "body-md": ["Inter"]
+          },
+          "fontSize": {
+            "title-lg": ["18px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.01em", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }],
+            "title-md": ["16px", { "lineHeight": "24px", "fontWeight": "600" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      user-select: none;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .canvas-dot-grid {
+      background-image: radial-gradient(rgba(11, 28, 48, 0.12) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .canvas-dot-highlight {
+      background-image: radial-gradient(rgba(37, 99, 235, 0.65) 1.25px, transparent 1.25px);
+      background-size: 24px 24px;
+      -webkit-mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+      mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+    }
+    html.dark .canvas-dot-highlight {
+      background-image: radial-gradient(rgba(96, 165, 250, 0.75) 1.25px, transparent 1.25px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .canvas-dot-highlight { display: none; }
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+
+    /* Dark Mode (Midnight Slate Blue — Stitch Exact) */
+    html.dark body,
+    html.dark #canvas-viewport {
+      background-color: #101417;
+      color: #f1f5f9;
+    }
+    html.dark .canvas-dot-grid {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+    }
+    html.dark header {
+      background-color: rgba(24, 28, 31, 0.9);
+      border-color: rgba(255, 255, 255, 0.1);
+    }
+    html.dark #card-drawer,
+    html.dark #boards-drawer,
+    html.dark #ai-assist-popover {
+      background-color: rgba(24, 28, 31, 0.95);
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+    html.dark .bg-surface-container-lowest { background-color: #181c1f; }
+    html.dark .bg-surface-container-low { background-color: #1f252a; }
+    html.dark .bg-surface { background-color: #101417; }
+    html.dark .text-on-surface { color: #f1f5f9; }
+    html.dark .text-on-surface-variant { color: #94a3b8; }
+    html.dark .border-outline-variant\/80,
+    html.dark .border-outline-variant\/70,
+    html.dark .border-outline-variant\/60,
+    html.dark .border-outline-variant {
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+    html.dark #bottom-dock {
+      background-color: rgba(24, 28, 31, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+    html.dark input,
+    html.dark textarea {
+      background-color: #101417;
+      color: #f1f5f9;
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    html.dark header input {
+      background-color: transparent;
+      border-color: transparent;
+    }
+    html.dark header input:focus {
+      background-color: #181c1f;
+      border-color: #3b82f6;
+    }
+  </style>
+  <style>
+    @keyframes ai-shimmer { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+    @keyframes ai-sheen { 0% { transform: translateX(-120%) skewX(-20deg); } 60%, 100% { transform: translateX(220%) skewX(-20deg); } }
+    .ai-assist-shimmer {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(120deg, #3b82f6, #2563eb, #60a5fa, #0058be, #3b82f6);
+      background-size: 250% 250%;
+      animation: ai-shimmer 4s ease infinite;
+      box-shadow: 0 2px 10px rgba(59, 130, 246, 0.28);
+    }
+    .ai-assist-shimmer::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; width: 55%; height: 100%;
+      background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.35) 50%, transparent 80%);
+      animation: ai-sheen 3.6s ease-in-out infinite;
+      pointer-events: none;
+    }
+  </style>
+  <style id="ai-assist-animations">
+    @keyframes aiStarLiving {
+      0% { transform: rotate(-6deg) scale(0.96); opacity: 0.88; filter: drop-shadow(0 0 4px rgba(59, 130, 246, 0.35)); }
+      25% { transform: rotate(4deg) scale(1.04); opacity: 1; filter: drop-shadow(0 0 7px rgba(96, 165, 250, 0.55)); }
+      50% { transform: rotate(10deg) scale(0.98); opacity: 0.92; filter: drop-shadow(0 0 5px rgba(59, 130, 246, 0.4)); }
+      75% { transform: rotate(-2deg) scale(1.05); opacity: 1; filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.6)); }
+      100% { transform: rotate(-6deg) scale(0.96); opacity: 0.88; filter: drop-shadow(0 0 4px rgba(59, 130, 246, 0.35)); }
+    }
+    #btn-ai {
+      position: relative;
+      border-radius: 9999px;
+      box-shadow: none;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease;
+    }
+    #btn-ai::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.28) 0%, rgba(96, 165, 250, 0.1) 52%, transparent 74%);
+      opacity: 0;
+      transform: scale(0.75);
+      transition: opacity 0.28s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+      pointer-events: none;
+    }
+    #btn-ai:hover::before { opacity: 1; transform: scale(1.18); }
+    #btn-ai svg { transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.28s ease; }
+    #btn-ai:hover svg { transform: scale(1.18) rotate(90deg); filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.65)); }
+    #btn-ai:active { transform: scale(0.9); }
+    #btn-ai:active svg { filter: drop-shadow(0 0 10px rgba(96, 165, 250, 0.85)); }
+    #btn-ai svg .ai-star-main {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: aiStarLiving 6s ease-in-out infinite;
+    }
+    #btn-ai:hover svg .ai-star-main { animation: none; opacity: 1; }
+  </style>
+  <style id="mode-slider-styles">
+    #bottom-dock div:has(#mode-pan.active) #mode-slider-pill { transform: translateX(32px); }
+    #bottom-dock div:has(#mode-select.active) #mode-slider-pill { transform: translateX(0px); }
+  </style>
+  <link rel="stylesheet" href="stitch-bridge.css?v=30" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
-<body>
-  <div id="app">
-    <!-- Top Bar -->
-    <header class="topbar">
-      <div class="topbar-left">
-        <button id="btn-boards" class="icon-btn" title="Мои карты">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+<body class="bg-surface text-on-surface antialiased h-screen w-screen overflow-hidden relative">
+  <div id="app" class="w-full h-full relative">
+    <!-- TopNavBar (52px — Stitch 1-to-1) -->
+    <header class="fixed docked full-width top-0 left-0 right-0 h-[52px] z-40 bg-surface-container-lowest/90 backdrop-blur-md border-b border-outline-variant/70 flex justify-between items-center w-full shadow-sm px-5">
+      <!-- Left: Boards Menu, Brand & Editable Board Title -->
+      <div class="flex items-center gap-3 min-w-0">
+        <button aria-label="Boards menu" class="w-8 h-8 rounded-lg flex items-center justify-center bg-surface-container-low border border-outline-variant/70 text-on-surface hover:bg-surface-container hover:border-primary/60 hover:text-primary active:scale-95 transition-all duration-150 shadow-sm" id="btn-boards" type="button">
+          <span class="material-symbols-outlined text-[20px]">menu</span>
         </button>
-        <input id="board-title-input" class="board-title" type="text" value="Мои задачи" aria-label="Название карты" />
+        <span class="text-title-md font-title-md text-on-surface font-bold tracking-tight">Mindflow</span>
+        <span class="h-4 w-px bg-outline-variant/80"></span>
+        <input aria-label="Board title" class="bg-transparent border border-transparent hover:border-outline-variant/70 focus:border-primary focus:bg-surface-container-lowest rounded-lg px-2.5 py-1 text-body-md font-body-md text-on-surface focus:outline-none transition-colors w-[270px] truncate" id="board-title-input" type="text" value="My Tasks" />
+        <div id="room-badge-bar" class="hidden flex items-center gap-1.5">
+          <button id="btn-copy-room-code" class="px-2 py-0.5 rounded-md bg-primary/10 text-primary text-xs font-mono" type="button" title="Click to copy room code">🔑 <span id="room-code-text"></span></button>
+          <button id="btn-rotate-room-code" class="hidden text-xs px-1.5 py-0.5 rounded" type="button" title="Rotate room code">🔄</button>
+          <button id="btn-leave-room" class="text-xs px-1.5 py-0.5 rounded" type="button" title="Leave room">🚪</button>
+        </div>
       </div>
 
-      <div class="topbar-right">
-        <div id="sync-pill" class="sync-pill local" title="Статус синхронизации">
-          <span class="sync-dot"></span>
-          <span class="sync-text">Локально</span>
+      <!-- Center: Map / List -->
+      <div aria-label="View mode" class="hidden md:flex items-center bg-surface-container-low rounded-lg p-0.5 border border-outline-variant/60" id="view-mode-toggle" role="tablist">
+        <button id="btn-view-canvas" class="view-btn active px-3 py-1 rounded-md text-label-md font-label-md font-medium bg-surface-container-lowest text-primary shadow-sm transition-all duration-150" data-view="canvas" type="button">Map</button>
+        <button id="btn-view-list" class="view-btn px-3 py-1 rounded-md text-label-md font-label-md font-medium text-on-surface-variant hover:text-on-surface transition-all duration-150" data-view="list" type="button">List</button>
+      </div>
+
+      <!-- Right: Synced, Theme Toggle, Settings, Avatar -->
+      <div class="flex items-center gap-3">
+        <div id="sync-pill" class="sync-pill local flex items-center gap-1.5 py-1 text-label-sm font-label-sm text-on-surface-variant" title="Sync status">
+          <span class="sync-dot w-1.5 h-1.5 rounded-full animate-pulse bg-primary"></span>
+          <span class="sync-text">Local</span>
         </div>
-
-        <button id="btn-auth" class="pill-btn secondary-pill" title="Аккаунт">
-          <img id="auth-avatar" class="auth-avatar hidden" alt="" referrerpolicy="no-referrer" />
-          <span id="auth-btn-label">Войти</span>
+        <button aria-label="Toggle theme" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-95 transition-all duration-150" id="btn-theme" type="button">
+          <span class="material-symbols-outlined text-[20px]" id="theme-icon">light_mode</span>
         </button>
-
-        <button id="btn-ai" class="pill-btn accent" title="Помощь ИИ (Gemini / ChatGPT)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>
-          <span>ИИ</span>
+        <button aria-label="Settings" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-95 transition-all duration-150" id="btn-settings" type="button">
+          <span class="material-symbols-outlined text-[20px]">settings</span>
         </button>
-
-        <button id="btn-theme" class="icon-btn" title="Переключить тему">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-        </button>
-
-        <button id="btn-settings" class="icon-btn" title="Настройки ИИ и синхронизации">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <button id="btn-auth" class="flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-full bg-surface-container-low border border-outline-variant/70 hover:bg-surface-container active:scale-95 transition-all duration-150 text-label-md text-on-surface" type="button">
+          <img id="auth-avatar" alt="User avatar" class="w-6 h-6 rounded-full object-cover hidden" referrerpolicy="no-referrer" />
+          <span id="auth-btn-label" class="text-label-md font-medium">Sign in</span>
+          <span id="auth-chevron" class="material-symbols-outlined text-[16px] text-on-surface-variant hidden">expand_more</span>
         </button>
       </div>
     </header>
 
-    <!-- Infinite Canvas -->
-    <main id="canvas-viewport" class="canvas-viewport">
+    <!-- Slide-out Boards Drawer (Stitch 1-to-1) -->
+    <aside class="fixed w-[280px] z-40 bg-surface-container-lowest/95 backdrop-blur-md border-outline-variant/80 shadow-xl flex flex-col transition-all duration-200 ease-out top-16 left-4 h-auto max-h-[calc(100vh-5.5rem)] rounded-xl border hidden" id="boards-drawer">
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-outline-variant/60">
+        <span class="text-title-md font-title-md text-on-surface font-semibold">Boards</span>
+        <div class="flex items-center gap-1">
+          <button aria-label="New board" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-primary transition-colors" id="btn-new-board" title="New Board" type="button">
+            <span class="material-symbols-outlined text-[18px]">add</span>
+          </button>
+          <button aria-label="Close boards drawer" class="close-drawer w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-target="boards-drawer" type="button">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+      </div>
+      <div class="p-3 border-b border-outline-variant/60 space-y-2.5">
+        <div class="relative">
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+          <input class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg pl-8 pr-3 py-1.5 text-body-sm font-body-sm text-on-surface focus:outline-none transition-colors" id="boards-search-input" placeholder="Search boards..." type="text" />
+        </div>
+        <div aria-label="Boards sections" class="drawer-tabs flex items-center bg-surface-container-low rounded-lg p-0.5 border border-outline-variant/60" role="tablist">
+          <button class="drawer-tab active flex-1 py-1 rounded-md text-label-sm font-medium bg-surface-container-lowest text-primary shadow-sm transition-all" data-drawer-tab="personal" type="button">Personal</button>
+          <button class="drawer-tab flex-1 py-1 rounded-md text-label-sm font-medium text-on-surface-variant hover:text-on-surface transition-all flex items-center justify-center gap-1.5" data-drawer-tab="shared" type="button"><span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span><span>Shared Rooms</span></button>
+        </div>
+      </div>
+      <div id="drawer-pane-personal" class="drawer-pane active flex-1 overflow-y-auto p-2.5 space-y-1">
+        <div class="px-2.5 pt-1 pb-1 text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">All Boards</div>
+        <div id="boards-list" class="space-y-1"></div>
+        <button id="btn-open-trash" class="hidden" type="button"><span id="trash-count-badge" class="hidden">0</span></button>
+      </div>
+      <div id="drawer-pane-shared" class="drawer-pane hidden flex-1 overflow-y-auto p-2.5 space-y-3">
+        <p id="shared-auth-hint" class="text-[11px] text-on-surface-variant px-1">Sign in with Google to create encrypted shared rooms and join by code.</p>
+        <div id="shared-rooms-list" class="space-y-1"></div>
+        <div class="p-2.5 rounded-xl bg-surface-container-low/70 dark:bg-[#101417]/70 border border-outline-variant/60 space-y-2">
+          <div class="flex items-center gap-2">
+            <input id="join-room-code" class="flex-1 bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-2.5 py-1.5 text-body-sm text-on-surface focus:outline-none" placeholder="Code: XXXX-XXXX" maxlength="12" type="text" />
+            <button id="btn-join-room" class="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70 text-label-sm font-medium text-on-surface hover:bg-surface-container-low" type="button">Join</button>
+          </div>
+          <button id="btn-new-shared-room" class="w-full py-1.5 rounded-lg bg-primary text-on-primary text-label-md font-medium hover:brightness-105 active:scale-95 transition-all" type="button">+ Create Shared Room</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Interactive AI Assistant Modal/Popover Panel (Stitch 1-to-1) -->
+    <div class="fixed left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-lowest/95 dark:bg-[#1f252a]/95 backdrop-blur-md border border-outline-variant/80 shadow-2xl bottom-24 w-[420px] p-3.5 hidden" id="ai-assist-popover">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
+          <span class="text-title-md font-title-md text-on-surface font-semibold">AI Assistant</span>
+        </div>
+        <div class="flex items-center gap-1">
+          <button aria-label="API Key Settings" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" id="ai-api-toggle" title="API Key Settings" type="button">
+            <span class="material-symbols-outlined text-[17px]">key</span>
+          </button>
+          <button aria-label="Close AI Assistant" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" id="ai-close-btn" type="button">
+            <span class="material-symbols-outlined text-[17px]">close</span>
+          </button>
+        </div>
+      </div>
+      <!-- Collapsible API Key Settings -->
+      <div class="mb-3 p-3 rounded-xl bg-surface-container-low/70 dark:bg-[#101417]/70 border border-outline-variant/60 space-y-2 hidden" id="ai-api-settings">
+        <label class="block text-label-sm font-label-sm text-on-surface-variant" for="ai-api-key-input">API Key (Gemini / OpenRouter / Groq)</label>
+        <div class="flex items-center gap-2">
+          <input class="flex-1 bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-2.5 py-1.5 text-body-sm text-on-surface focus:outline-none" id="ai-api-key-input" placeholder="AIza... / sk-..." type="password" />
+          <button class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-label-sm font-medium hover:brightness-105 active:scale-95 transition-all" id="ai-api-save-btn" type="button">Save</button>
+        </div>
+      </div>
+      <!-- Prompt Input -->
+      <textarea class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-xl px-3 py-2.5 text-body-sm text-on-surface focus:outline-none resize-none transition-colors" id="ai-popover-input" placeholder="Describe a task or paste text or an article to generate a map..." rows="3"></textarea>
+      <!-- Quick Prompt Chips -->
+      <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
+        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/30 text-label-sm transition-colors" data-ai-mode="map" type="button">Generate map</button>
+        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline-variant/60 text-label-sm text-on-surface-variant transition-colors" data-ai-mode="summary" type="button">Summarize</button>
+        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline-variant/60 text-label-sm text-on-surface-variant transition-colors" data-ai-mode="risks" type="button">Find risks</button>
+      </div>
+      <!-- Submit Row -->
+      <div class="flex items-center justify-end mt-3 pt-2.5 border-t border-outline-variant/50">
+        <button class="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-on-primary text-label-md font-semibold ai-assist-shimmer hover:brightness-105 active:scale-95 transition-all" id="ai-popover-generate-btn" type="button">
+          <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
+          <span>Generate</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Full-bleed Infinite Canvas (Stitch 1-to-1) -->
+    <main class="relative w-screen h-screen bg-surface canvas-dot-grid pt-[52px] overflow-hidden" id="canvas-viewport" style="--mouse-x: -999px; --mouse-y: -999px;">
+      <!-- Interactive Blue Dot Spotlight Highlight -->
+      <div id="canvas-dot-highlight" class="pointer-events-none fixed inset-0 z-0 canvas-dot-highlight"></div>
+
+      <!-- Canvas World -->
       <div id="canvas-world" class="canvas-world">
         <svg id="edges-layer" class="edges-layer"></svg>
         <div id="nodes-layer" class="nodes-layer"></div>
+        <div id="cursors-layer" class="cursors-layer"></div>
       </div>
 
       <div id="selection-box" class="selection-box hidden"></div>
       <div id="selection-bar" class="selection-bar hidden">
-        <span id="selection-count">Выбрано: 0</span>
-        <button id="btn-sel-copy" class="node-btn" title="Копировать (Ctrl+C)">Копировать</button>
-        <button id="btn-sel-paste" class="node-btn" title="Вставить (Ctrl+V)">Вставить</button>
-        <button id="btn-sel-delete" class="node-btn danger-inline" title="Удалить (Delete)">Удалить</button>
-        <button id="btn-sel-clear" class="icon-btn small" title="Снять выделение (Esc)">✕</button>
+        <span id="selection-count">Selected: 0</span>
+        <button id="btn-sel-copy" class="px-2 py-0.5 rounded bg-surface-container-low text-xs" type="button">Copy</button>
+        <button id="btn-sel-paste" class="px-2 py-0.5 rounded bg-surface-container-low text-xs" type="button">Paste</button>
+        <button id="btn-sel-delete" class="px-2 py-0.5 rounded bg-error/10 text-error text-xs" type="button">Delete</button>
+        <button id="btn-sel-clear" class="text-xs px-1" type="button">✕</button>
       </div>
 
-      <!-- Bottom Floating Controls -->
-      <div class="bottom-controls">
-        <button id="btn-add-root" class="fab-btn" title="Новая отдельная карточка">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-          <span>Карточка</span>
+      <!-- Bottom-Right Zoom Controls (Stitch 1-to-1) -->
+      <div class="fixed bottom-6 z-30 flex items-center gap-0.5 rounded-lg px-1.5 py-1 bg-transparent text-slate-400 dark:text-slate-500 transition-colors right-6" id="zoom-controls-pill">
+        <button aria-label="Zoom out" class="w-5 h-5 rounded flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-200/40 dark:hover:bg-slate-800/50 transition-colors" id="btn-zoom-out" type="button">
+          <span class="material-symbols-outlined text-[13px]">remove</span>
         </button>
-        <div class="zoom-controls">
-          <button id="btn-tool-mode" class="icon-btn small" title="Режим: Рука / Выделение рамкой (или Shift + мышь)">✋</button>
-          <button id="btn-hide-done" class="icon-btn small" title="Скрыть или показать выполненные">👁</button>
-          <button id="btn-undo" class="icon-btn small" title="Отменить (Ctrl+Z)">↶</button>
-          <button id="btn-auto-layout" class="icon-btn small" title="Выровнять схему ровным деревом">⫶</button>
-          <button id="btn-zoom-out" class="icon-btn small" title="Уменьшить">−</button>
-          <span id="zoom-label" class="zoom-label">100%</span>
-          <button id="btn-zoom-in" class="icon-btn small" title="Увеличить">+</button>
-          <button id="btn-center" class="icon-btn small" title="Отцентрировать схему">⌖</button>
+        <button class="text-[11px] font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 px-1 text-center tabular-nums select-none cursor-pointer transition-colors" id="btn-center" type="button">
+          <span id="zoom-label">100%</span>
+        </button>
+        <button aria-label="Zoom in" class="w-5 h-5 rounded flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-200/40 dark:hover:bg-slate-800/50 transition-colors" id="btn-zoom-in" type="button">
+          <span class="material-symbols-outlined text-[13px]">add</span>
+        </button>
+      </div>
+
+      <!-- Centered Floating Bottom Pill Dock + AI Assist Button (Stitch 1-to-1) -->
+      <div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 transition-all duration-200" id="bottom-dock-wrapper">
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant/80 shadow-lg" id="bottom-dock">
+          <button aria-label="Add Card" class="relative group w-9 h-9 rounded-full flex items-center justify-center bg-gradient-to-b from-blue-500 to-blue-600 border-t border-white/25 text-on-primary shadow-[0_2px_10px_rgba(59,130,246,0.35)] hover:brightness-105 hover:shadow-[0_4px_14px_rgba(59,130,246,0.45)] active:scale-95 transition-all duration-150" id="btn-add-root" type="button">
+            <span class="material-symbols-outlined text-[18px]">add</span>
+            <span class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 shadow-md border border-white/10">Add Card</span>
+          </button>
+          <span class="h-4 w-px bg-slate-200/70 dark:bg-slate-700/60 mx-0.5"></span>
+          <div class="relative flex items-center bg-surface-container-low rounded-full p-0.5 border border-outline-variant/60">
+            <span class="absolute top-0.5 bottom-0.5 left-0.5 w-8 rounded-full bg-white border transition-transform pointer-events-none shadow-md border-slate-300/90 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-slate-600/95 dark:border-slate-400/50 dark:shadow-md" id="mode-slider-pill" style="transform: translateX(32px);"></span>
+            <button aria-label="Select mode" class="relative group w-8 h-7 rounded-full text-label-md font-label-md flex items-center justify-center transition-colors z-10 text-on-surface-variant hover:text-on-surface" id="mode-select" type="button">
+              <span class="material-symbols-outlined text-[16px]">near_me</span>
+              <span class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 shadow-md border border-white/10">Select (V)</span>
+            </button>
+            <button aria-label="Pan mode" class="active relative group w-8 h-7 rounded-full text-label-md font-label-md flex items-center justify-center transition-colors z-10 text-primary dark:text-blue-400" id="mode-pan" type="button">
+              <span class="material-symbols-outlined text-[16px]">pan_tool</span>
+              <span class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 shadow-md border border-white/10">Pan (H)</span>
+            </button>
+          </div>
+          <button aria-label="Undo" class="relative group w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface active:scale-95 transition-all duration-150" id="btn-undo" type="button">
+            <span class="material-symbols-outlined text-[18px]">undo</span>
+            <span class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 shadow-md border border-white/10">Undo (Ctrl+Z)</span>
+          </button>
+          <span class="w-px h-4 bg-slate-200/70 dark:bg-slate-700/60 mx-0.5"></span>
+          <button aria-label="AI Assistant" class="relative group w-9 h-9 flex items-center justify-center text-[#3b82f6] dark:text-blue-400 transition-all duration-150 active:scale-90 rounded-full overflow-visible bg-transparent hover:bg-transparent" id="btn-ai" style="background: transparent !important; box-shadow: none !important; border: medium !important; outline: none !important;" type="button">
+            <svg class="w-5 h-5 overflow-visible" fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient gradientUnits="userSpaceOnUse" id="ai-star-grad" x1="2" x2="22" y1="2" y2="22">
+                  <stop offset="0%" stop-color="#3b82f6"></stop>
+                  <stop offset="100%" stop-color="#60a5fa"></stop>
+                </linearGradient>
+              </defs>
+              <path class="ai-star-main" d="M12 2C12.8 8.8 15.2 11.2 22 12C15.2 12.8 12.8 15.2 12 22C11.2 15.2 8.8 12.8 2 12C8.8 11.2 11.2 8.8 12 2Z" fill="url(#ai-star-grad)"></path>
+            </svg>
+            <span class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-slate-900 dark:bg-slate-800 text-white text-[11px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-150 shadow-md border border-white/10">AI Assist (K)</span>
+          </button>
         </div>
       </div>
+
+      <!-- Floating Rounded Right-Side 'Card Details' Inspector Drawer (Stitch 1-to-1) -->
+      <aside class="fixed w-[340px] z-30 bg-surface-container-lowest/95 backdrop-blur-md border border-outline-variant/80 flex flex-col top-16 right-4 h-auto max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl shadow-xl transition-all duration-200 hidden" id="card-drawer">
+        <!-- Drawer Header -->
+        <div class="flex items-center justify-between px-5 py-4 border-b border-outline-variant/60">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px] text-primary">tune</span>
+            <h2 class="text-title-md font-title-md text-on-surface font-semibold">Card Details</h2>
+          </div>
+          <button aria-label="Collapse drawer" class="close-drawer w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-target="card-drawer" type="button">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+        <!-- Drawer Content -->
+        <div class="flex-1 overflow-y-auto p-5 space-y-5">
+          <div>
+            <label class="block text-label-md font-label-md text-on-surface-variant mb-1.5" for="detail-title">Title</label>
+            <input class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2 text-body-md font-body-md text-on-surface focus:outline-none transition-colors" id="detail-title" placeholder="Card title..." type="text" />
+          </div>
+          <div>
+            <label class="block text-label-md font-label-md text-on-surface-variant mb-1.5" for="detail-note">Notes</label>
+            <textarea class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2.5 text-body-sm font-body-sm text-on-surface-variant focus:text-on-surface focus:outline-none resize-none transition-colors" id="detail-note" placeholder="Details, links, notes..." rows="4"></textarea>
+          </div>
+          <div>
+            <span class="block text-label-md font-label-md text-on-surface-variant mb-2">Accent Tag</span>
+            <div class="flex items-center gap-2.5" id="detail-colors">
+              <button aria-label="None / Default" class="color-swatch w-6 h-6 rounded-full bg-slate-200/60 dark:bg-slate-800/60 border border-dashed border-slate-400 dark:border-slate-500 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:scale-110 transition-transform" data-color="default" type="button"><span class="material-symbols-outlined text-[14px]">block</span></button>
+              <button aria-label="Blue" class="color-swatch w-6 h-6 rounded-full bg-[#3b82f6] flex items-center justify-center text-white hover:scale-110 transition-transform" data-color="indigo" type="button"></button>
+              <button aria-label="Emerald" class="color-swatch w-6 h-6 rounded-full bg-[#10b981] flex items-center justify-center text-white hover:scale-110 transition-transform" data-color="emerald" type="button"></button>
+              <button aria-label="Amber" class="color-swatch w-6 h-6 rounded-full bg-[#f59e0b] flex items-center justify-center text-white hover:scale-110 transition-transform" data-color="amber" type="button"></button>
+              <button aria-label="Coral" class="color-swatch w-6 h-6 rounded-full bg-[#ef4444] flex items-center justify-center text-white hover:scale-110 transition-transform" data-color="rose" type="button"></button>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-label-md font-label-md text-on-surface-variant">Attachments</span>
+              <button id="btn-detail-attach-file" class="text-label-sm font-label-sm text-primary hover:underline flex items-center gap-0.5" type="button">
+                <span class="material-symbols-outlined text-[14px]">add</span>
+                <span>Add</span>
+              </button>
+            </div>
+            <div id="detail-attachments" class="detail-attachments"></div>
+            <input id="detail-file-input" type="file" multiple class="hidden" />
+            <div class="hidden">
+              <input id="detail-link-input" type="url" />
+              <button id="btn-detail-add-link" type="button"></button>
+            </div>
+          </div>
+        </div>
+        <!-- Bottom Action Buttons -->
+        <div class="p-4 border-t border-outline-variant/60 flex items-center justify-between gap-2 bg-surface-container-low/50 dark:bg-transparent dark:border-outline-variant/30">
+          <button id="btn-detail-duplicate" class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/70 text-label-md font-label-md text-on-surface hover:bg-surface-container-low active:scale-95 transition-all duration-150 shadow-sm" type="button">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span>
+            <span>Duplicate</span>
+          </button>
+          <button id="btn-detail-delete" class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/70 text-label-md font-label-md text-error hover:bg-error-container/50 hover:border-error/40 active:scale-95 transition-all duration-150 shadow-sm dark:text-red-400" type="button">
+            <span class="material-symbols-outlined text-[16px]">delete</span>
+            <span>Delete</span>
+          </button>
+        </div>
+      </aside>
     </main>
 
-    <!-- Boards Sidebar Drawer -->
-    <aside id="boards-drawer" class="drawer left hidden">
-      <div class="drawer-header">
-        <h2>Мои схемы</h2>
-        <button class="icon-btn close-drawer" data-target="boards-drawer">✕</button>
-      </div>
-      <div id="boards-list" class="boards-list"></div>
-      <div class="drawer-footer">
-        <button id="btn-new-board" class="primary-btn full">+ Новая схема</button>
-      </div>
-    </aside>
+    <!-- Outliner View -->
+    <section id="outliner-view" class="outliner-view hidden" aria-label="List view">
+      <div id="outliner-content" class="outliner-content"></div>
+    </section>
 
-    <!-- Card Details Drawer -->
-    <aside id="card-drawer" class="drawer right hidden">
-      <div class="drawer-header">
-        <h2>Детали карточки</h2>
-        <button class="icon-btn close-drawer" data-target="card-drawer">✕</button>
-      </div>
-      <div class="drawer-body">
-        <label class="field-label">Название задачи / мысли</label>
-        <input id="detail-title" class="text-input" type="text" placeholder="Что нужно сделать?" />
+    <!-- Utility / Backend Modals (hidden until triggered) -->
+    <aside id="ai-chat-drawer" class="hidden"></aside>
 
-        <label class="field-label">Заметка / уточнение</label>
-        <textarea id="detail-note" class="text-area" rows="5" placeholder="Подробности, ссылки, мысли..."></textarea>
-
-        <label class="field-label">Цвет карточки</label>
-        <div id="detail-colors" class="color-picker">
-          <button class="color-swatch" data-color="default" title="Обычный"></button>
-          <button class="color-swatch" data-color="indigo" title="Синий"></button>
-          <button class="color-swatch" data-color="emerald" title="Зелёный"></button>
-          <button class="color-swatch" data-color="amber" title="Жёлтый"></button>
-          <button class="color-swatch" data-color="rose" title="Розовый"></button>
-          <button class="color-swatch" data-color="violet" title="Фиолетовый"></button>
-        </div>
-
-        <div class="detail-actions">
-          <button id="btn-detail-add-child" class="secondary-btn full">+ Добавить ветку отсюда</button>
-          <button id="btn-detail-ai-split" class="accent-btn full">✨ Разбить задачу с ИИ</button>
-          <button id="btn-detail-delete" class="danger-btn full">Удалить карточку</button>
-        </div>
-      </div>
-    </aside>
-
-    <!-- AI Modal -->
     <div id="ai-modal" class="modal hidden">
       <div class="modal-backdrop" data-close="ai-modal"></div>
       <div class="modal-card">
         <div class="modal-header">
-          <h2>✨ ИИ-помощник</h2>
-          <button class="icon-btn" data-close="ai-modal">✕</button>
+          <h2>AI Assistant</h2>
+          <button class="icon-btn" data-close="ai-modal" type="button">✕</button>
         </div>
         <div class="modal-tabs">
-          <button class="tab-btn active" data-tab="ai-direct">Встроенный ИИ</button>
-          <button class="tab-btn" data-tab="ai-chatgpt">Через вашу подписку (Gemini / ChatGPT)</button>
+          <button class="tab-btn active" data-tab="ai-direct" type="button">Generate</button>
+          <button class="tab-btn" data-tab="ai-summary" type="button">Summary</button>
+          <button class="tab-btn" data-tab="ai-keys" type="button">API Key</button>
         </div>
-
-        <!-- Tab 1: Direct API -->
         <div id="tab-ai-direct" class="tab-pane active">
-          <div id="ai-mode-badge" class="ai-mode-badge">
-            <span id="ai-mode-text">Активен: Общий бесплатный Gemini</span>
-            <button id="btn-open-settings-from-ai" class="link-btn">Настроить ключи →</button>
-          </div>
-          <p class="muted-text">Опишите задачу или сырую мысль — ИИ разобьёт её на логическую цепочку карточек.</p>
-          <textarea id="ai-prompt-input" class="text-area" rows="3" placeholder="Например: Сделать карточки товаров для Яндекса — от фото до публикации"></textarea>
+          <div id="ai-mode-badge" class="hidden"><span id="ai-mode-text"></span><button id="btn-open-settings-from-ai" type="button"></button></div>
+          <textarea id="ai-prompt-input" class="text-area" rows="3"></textarea>
           <div id="ai-direct-status" class="status-msg hidden"></div>
-          <div class="modal-actions">
-            <button id="btn-ai-generate" class="primary-btn full">✨ Создать ветки с ИИ</button>
-          </div>
+          <div class="modal-actions"><button id="btn-ai-generate" class="primary-btn full" type="button">Generate branches</button></div>
         </div>
-
-        <!-- Tab 2: Browser Subscription Bridge -->
-        <div id="tab-ai-chatgpt" class="tab-pane">
-          <p class="muted-text">1. Скопируйте команду и откройте вашу подписку (Gemini или ChatGPT) в браузере.<br/>2. Вставьте ответ сюда — он превратится в карточки с линиями!</p>
-          <div class="modal-actions" style="margin-bottom: 12px;">
-            <button id="btn-copy-gemini-open" class="secondary-btn" style="flex:1;">📋 В Gemini</button>
-            <button id="btn-copy-chatgpt-prompt" class="secondary-btn" style="flex:1;">📋 В ChatGPT</button>
+        <div id="tab-ai-summary" class="tab-pane">
+          <textarea id="ai-summary-input" class="text-area" rows="5"></textarea>
+          <div id="ai-summary-status" class="status-msg hidden"></div>
+          <div class="modal-actions"><button id="btn-ai-summary-generate" class="primary-btn full" type="button">Convert to Map</button></div>
+        </div>
+        <div id="tab-ai-keys" class="tab-pane">
+          <div class="style-switcher" role="group">
+            <button class="provider-btn active" data-provider="gemini" type="button">Gemini</button>
+            <button class="provider-btn" data-provider="openai" type="button">ChatGPT</button>
+            <button class="provider-btn" data-provider="openrouter" type="button">OpenRouter</button>
           </div>
-          <textarea id="chatgpt-paste-input" class="text-area" rows="5" placeholder="Вставьте сюда ответ от Gemini или ChatGPT..."></textarea>
-          <div class="modal-actions">
-            <button id="btn-parse-chatgpt" class="primary-btn full">Превратить ответ в карточки</button>
-          </div>
+          <textarea id="setting-ai-key" class="text-area mt-2" rows="3"></textarea>
+          <div class="modal-actions"><button id="btn-save-settings" class="primary-btn full" type="button">Save Key</button></div>
         </div>
       </div>
     </div>
 
-    <!-- Settings Modal -->
     <div id="settings-modal" class="modal hidden">
       <div class="modal-backdrop" data-close="settings-modal"></div>
       <div class="modal-card">
         <div class="modal-header">
-          <h2>Настройки ИИ и синхронизации</h2>
-          <button class="icon-btn" data-close="settings-modal">✕</button>
+          <h2>Appearance</h2>
+          <button class="icon-btn" data-close="settings-modal" type="button">✕</button>
         </div>
-
-        <div class="settings-section" style="border-bottom:none; margin-bottom:0; padding-bottom:4px;">
-          <h3>🤖 Настройки ИИ (по желанию)</h3>
-          <p class="muted-text">По умолчанию работает общий ИИ. Здесь можно указать свой личный ключ, если нужно.</p>
-          <label class="field-label">Провайдер</label>
-          <select id="setting-ai-provider" class="text-input">
-            <option value="gemini">Google Gemini</option>
-            <option value="openrouter">OpenRouter (Llama / DeepSeek)</option>
-          </select>
-          <label class="field-label">API-ключи (можно несколько с разных аккаунтов — каждый с новой строки)</label>
-          <textarea id="setting-ai-key" class="text-area" rows="3" placeholder="Вставьте один или несколько ключей...&#10;AIzaSy...&#10;AIzaSy..."></textarea>
-          <p class="hint-text">
-            Если на первом ключе закончится лимит, программа сама переключится на следующий.
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent-hover);">Получить бесплатный ключ Gemini →</a>
-          </p>
+        <label class="field-label">Theme</label>
+        <div class="style-switcher" role="group">
+          <button class="theme-btn active" data-theme-pick="dark" type="button">Dark</button>
+          <button class="theme-btn" data-theme-pick="light" type="button">Light</button>
         </div>
-
-        <div class="modal-actions">
-          <button id="btn-save-settings" class="primary-btn full">Сохранить настройки</button>
+        <label class="field-label">Connectors</label>
+        <div class="style-switcher" role="group">
+          <button class="edge-style-btn active" data-edge-style="bezier" type="button">Smooth</button>
+          <button class="edge-style-btn" data-edge-style="ortho" type="button">Elbow</button>
+        </div>
+        <label class="field-label">Colored branches</label>
+        <div class="style-switcher" role="group">
+          <button class="edge-color-btn active" data-edge-color="on" type="button">On</button>
+          <button class="edge-color-btn" data-edge-color="off" type="button">Off</button>
+        </div>
+        <label class="field-label">Export</label>
+        <div class="export-actions-row">
+          <button id="btn-export-png" class="secondary-btn" type="button">Download PNG</button>
+          <button id="btn-export-md" class="secondary-btn" type="button">Download Markdown</button>
         </div>
       </div>
     </div>
 
-    <!-- Auth Modal -->
     <div id="auth-modal" class="modal hidden">
       <div class="modal-backdrop" data-close="auth-modal"></div>
       <div class="modal-card">
         <div class="modal-header">
-          <h2>Аккаунт и синхронизация</h2>
-          <button class="icon-btn" data-close="auth-modal">✕</button>
+          <h2>Account &amp; Sync</h2>
+          <button class="icon-btn" data-close="auth-modal" type="button">✕</button>
         </div>
-
         <div id="auth-logged-out">
-          <p class="muted-text">Войдите или создайте аккаунт, чтобы ваши схемы и галочки автоматически синхронизировались между ПК и Android.</p>
+          <p class="muted-text">Sign in to sync your encrypted boards and tasks across Desktop and Android.</p>
           <div id="google-gsi-btn" class="google-gsi-wrap"></div>
-          <div class="auth-divider"><span>или по почте</span></div>
-          <label class="field-label">Почта (Email)</label>
+          <label class="field-label">Email</label>
           <input id="auth-email" class="text-input" type="email" placeholder="you@example.com" />
-          <label class="field-label">Пароль (от 6 символов)</label>
+          <label class="field-label">Password</label>
           <input id="auth-password" class="text-input" type="password" placeholder="••••••" />
           <div id="auth-status" class="status-msg hidden"></div>
           <div class="modal-actions">
-            <button id="btn-login" class="primary-btn">Войти</button>
-            <button id="btn-signup" class="secondary-btn">Зарегистрироваться</button>
+            <button id="btn-login" class="primary-btn" type="button">Sign in</button>
+            <button id="btn-signup" class="secondary-btn" type="button">Sign up</button>
           </div>
         </div>
-
         <div id="auth-logged-in" class="hidden">
-          <p class="muted-text">Вы вошли как: <strong id="auth-user-email"></strong></p>
-          <p class="hint-text">Все изменения автоматически сохраняются в облаке и доступны на любом устройстве под этим аккаунтом.</p>
+          <p class="muted-text">Signed in as: <strong id="auth-user-email"></strong></p>
           <div class="modal-actions">
-            <button id="btn-sync-now" class="primary-btn">Синхронизировать сейчас</button>
-            <button id="btn-logout" class="danger-btn">Выйти</button>
+            <button id="btn-sync-now" class="primary-btn" type="button">Sync now</button>
+            <button id="btn-logout" class="danger-btn" type="button">Sign out</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Toast Notification -->
+    <div id="trash-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close="trash-modal"></div>
+      <div class="modal-card">
+        <div class="modal-header"><h2>Trash (24h)</h2><button data-close="trash-modal" type="button">✕</button></div>
+        <div id="trash-list"></div>
+        <div class="modal-actions"><button id="btn-empty-trash" class="danger-btn full" type="button">Empty trash</button></div>
+      </div>
+    </div>
+
+    <div id="drop-overlay" class="drop-overlay hidden">
+      <div class="drop-overlay-card">
+        <div class="text-2xl mb-1">📎</div>
+        <div class="font-semibold">Drop to attach to board</div>
+        <div class="text-xs opacity-75">Files, documents, images, or links</div>
+      </div>
+    </div>
+
+    <div id="image-lightbox" class="modal hidden">
+      <div class="modal-backdrop" data-close="image-lightbox"></div>
+      <div class="lightbox-card">
+        <div class="lightbox-header">
+          <span id="lightbox-title" class="font-medium text-sm"></span>
+          <div class="flex items-center gap-2">
+            <a id="lightbox-open" class="secondary-btn text-xs" target="_blank" rel="noopener">Open ↗</a>
+            <button class="secondary-btn text-xs" data-close="image-lightbox" type="button">✕</button>
+          </div>
+        </div>
+        <img id="lightbox-img" class="lightbox-img" alt="" />
+        <video id="lightbox-video" class="lightbox-video hidden" controls playsinline></video>
+        <iframe id="lightbox-iframe" class="lightbox-iframe hidden" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      </div>
+    </div>
+
+    <div id="context-menu" class="context-menu hidden" role="menu"></div>
     <div id="toast" class="toast hidden"></div>
   </div>
-
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=30"></script>
 </body>
 </html>

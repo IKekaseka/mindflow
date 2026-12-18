@@ -12,9 +12,11 @@ const state = {
   toolMode: 'pan',
   hideDone: false,
   clipboard: [],
+  isInteracting: false,
   view: { x: 120, y: 120, scale: 1 },
   settings: {
     theme: 'dark',
+    style: 'stitch',
     aiProvider: 'gemini',
     aiKey: '',
     sbUrl: DEFAULT_SB_URL,
@@ -24,7 +26,17 @@ const state = {
   user: null,
   syncTimer: null,
   realtimeChannel: null,
+  activeMode: 'personal',
+  sharedRooms: [],
+  activeRoomId: null,
+  roomRealtimeChannel: null,
+  roomSyncTimer: null,
+  r2Available: null,
+  roomKeys: {},
   undoStack: [],
+  viewMode: 'canvas',
+  nextActionMode: false,
+  zenMode: false,
 };
 
 const els = {
@@ -50,12 +62,171 @@ const els = {
   selectionCount: document.getElementById('selection-count'),
   btnToolMode: document.getElementById('btn-tool-mode'),
   btnHideDone: document.getElementById('btn-hide-done'),
+  contextMenu: document.getElementById('context-menu'),
   toast: document.getElementById('toast'),
+  detailAttachments: document.getElementById('detail-attachments'),
+  detailFileInput: document.getElementById('detail-file-input'),
+  detailLinkInput: document.getElementById('detail-link-input'),
+  dropOverlay: document.getElementById('drop-overlay'),
+  imageLightbox: document.getElementById('image-lightbox'),
+  lightboxImg: document.getElementById('lightbox-img'),
+  lightboxVideo: document.getElementById('lightbox-video'),
+  lightboxIframe: document.getElementById('lightbox-iframe'),
+  lightboxTitle: document.getElementById('lightbox-title'),
+  lightboxOpen: document.getElementById('lightbox-open'),
+  roomBadgeBar: document.getElementById('room-badge-bar'),
+  roomCodeText: document.getElementById('room-code-text'),
+  btnCopyRoomCode: document.getElementById('btn-copy-room-code'),
+  btnRotateRoomCode: document.getElementById('btn-rotate-room-code'),
+  btnLeaveRoom: document.getElementById('btn-leave-room'),
+  sharedRoomsList: document.getElementById('shared-rooms-list'),
+  joinRoomCode: document.getElementById('join-room-code'),
+  sharedAuthHint: document.getElementById('shared-auth-hint'),
+  outlinerView: document.getElementById('outliner-view'),
+  outlinerContent: document.getElementById('outliner-content'),
+  btnNextAction: document.getElementById('btn-next-action'),
+  btnVoiceDock: document.getElementById('btn-voice-dock'),
+  btnVoiceAi: document.getElementById('btn-voice-ai'),
+  nodeAiBar: document.getElementById('node-ai-bar'),
+  nodeAiAskRow: document.getElementById('node-ai-ask-row'),
+  nodeAiAskInput: document.getElementById('node-ai-ask-input'),
+  btnAiAskMode: document.getElementById('btn-ai-ask-mode'),
+  cursorsLayer: document.getElementById('cursors-layer'),
+  btnExitZen: document.getElementById('btn-exit-zen'),
+  trashModal: document.getElementById('trash-modal'),
+  trashList: document.getElementById('trash-list'),
+  trashCountBadge: document.getElementById('trash-count-badge'),
+  aiChatDrawer: document.getElementById('ai-chat-drawer'),
+  aiChatMessages: document.getElementById('ai-chat-messages'),
+  aiChatInput: document.getElementById('ai-chat-input'),
+  aiChatContext: document.getElementById('ai-chat-context'),
+  aiChatChips: document.getElementById('ai-chat-chips'),
 };
+
+const STORAGE_BUCKET = 'mindflow-files';
+const LOCAL_MAX_FILE_BYTES = 1.5 * 1024 * 1024;
+const CLOUD_MAX_FILE_BYTES = 50 * 1024 * 1024;
+const R2_MAX_FILE_BYTES = 500 * 1024 * 1024;
+let pendingFileTarget = {};
+const decryptedBlobUrls = new Map();
+const roomKeyCache = new Map();
+
+// --- WebCrypto AES-256-GCM E2EE Engine ---
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+function bytesToBase64(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < arr.length; i += chunk) {
+    bin += String.fromCharCode(...arr.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function sha256Hex(str) {
+  const hash = await crypto.subtle.digest('SHA-256', textEncoder.encode(str));
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generatePlainRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const rand = crypto.getRandomValues(new Uint8Array(8));
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += chars[rand[i] % chars.length];
+    if (i === 3) code += '-';
+  }
+  return code;
+}
+
+function normalizePlainRoomCode(raw) {
+  const clean = String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+  const bare = clean.replace(/-/g, '');
+  if (bare.length === 8) return `${bare.slice(0, 4)}-${bare.slice(4, 8)}`;
+  return clean;
+}
+
+function generateRandomMediaKey() {
+  return bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function deriveUserCryptoKey(userId) {
+  const hash = await crypto.subtle.digest('SHA-256', textEncoder.encode(`mindflow-user-v1:${userId}`));
+  return crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function deriveRoomCryptoKey(plainCode) {
+  if (roomKeyCache.has(plainCode)) return roomKeyCache.get(plainCode);
+  const baseKey = await crypto.subtle.importKey('raw', textEncoder.encode(plainCode), 'PBKDF2', false, ['deriveKey']);
+  const derived = await crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: textEncoder.encode('mindflow-room-e2ee-v1'),
+      iterations: 60000,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+  roomKeyCache.set(plainCode, derived);
+  return derived;
+}
+
+async function importMediaCryptoKey(mediaKeyB64) {
+  return crypto.subtle.importKey('raw', base64ToBytes(mediaKeyB64), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function encryptJson(obj, cryptoKey) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, textEncoder.encode(JSON.stringify(obj)));
+  return { _e2ee: 1, iv: bytesToBase64(iv), ct: bytesToBase64(new Uint8Array(ct)) };
+}
+
+async function decryptJson(encObj, cryptoKey) {
+  const iv = base64ToBytes(encObj.iv);
+  const ct = base64ToBytes(encObj.ct);
+  const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, cryptoKey, ct);
+  return JSON.parse(textDecoder.decode(plainBuf));
+}
+
+async function encryptBytes(arrayBuffer, cryptoKey) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, arrayBuffer));
+  const combined = new Uint8Array(12 + ct.length);
+  combined.set(iv, 0);
+  combined.set(ct, 12);
+  return combined;
+}
+
+async function decryptBytes(combinedArrayBuffer, cryptoKey) {
+  const bytes = new Uint8Array(combinedArrayBuffer);
+  const iv = bytes.subarray(0, 12);
+  const ct = bytes.subarray(12);
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, cryptoKey, ct);
+}
 
 function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
+
+const CLIENT_ID = uid();
 
 function showToast(msg) {
   els.toast.textContent = msg;
@@ -65,6 +236,10 @@ function showToast(msg) {
 }
 
 function getActiveBoard() {
+  if (state.activeMode === 'shared' && state.activeRoomId) {
+    const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+    if (room) return room;
+  }
   return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0];
 }
 
@@ -89,9 +264,17 @@ function loadLocal() {
   try {
     const rawSettings = localStorage.getItem(SETTINGS_KEY);
     if (rawSettings) Object.assign(state.settings, JSON.parse(rawSettings));
+    if (!localStorage.getItem('mindflow_stitch_v21_applied')) {
+      state.settings.style = 'stitch';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      localStorage.setItem('mindflow_stitch_v21_applied', '1');
+    }
     const rawData = localStorage.getItem(STORAGE_KEY);
     if (rawData) {
       const parsed = JSON.parse(rawData);
+      if (parsed?.roomKeys && typeof parsed.roomKeys === 'object') {
+        state.roomKeys = parsed.roomKeys;
+      }
       if (parsed?.boards?.length) {
         state.boards = parsed.boards;
         state.activeBoardId = parsed.activeBoardId || parsed.boards[0].id;
@@ -107,7 +290,13 @@ function loadLocal() {
 }
 
 function saveLocal(skipCloud = false) {
-  const payload = { boards: state.boards, activeBoardId: state.activeBoardId };
+  if (state.activeMode === 'shared' && state.activeRoomId) {
+    if (!skipCloud && state.supabase && state.user) {
+      scheduleRoomPush();
+    }
+    return;
+  }
+  const payload = { boards: state.boards, activeBoardId: state.activeBoardId, roomKeys: state.roomKeys };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   if (!skipCloud && state.supabase && state.user) {
     scheduleCloudPush();
@@ -134,10 +323,10 @@ function undo() {
   showToast('Действие отменено');
 }
 
-function autoLayoutBoard() {
+function autoLayoutBoard(silent = false) {
   const board = getActiveBoard();
   if (!board || !board.nodes.length) return;
-  pushUndo();
+  if (!silent) pushUndo();
 
   const childrenMap = new Map();
   const nodeIds = new Set(board.nodes.map((n) => n.id));
@@ -149,56 +338,388 @@ function autoLayoutBoard() {
   }
 
   const roots = board.nodes.filter((n) => !n.parentId || !nodeIds.has(n.parentId));
-  const dx = 310;
-  const dy = 125;
+  const dx = 330;
+  const gapY = 26;
 
-  function countLeaves(node) {
+  function getNodeHeight(node) {
+    const dom = els.nodesLayer.querySelector(`[data-id="${node.id}"]`);
+    return Math.max(96, dom ? dom.offsetHeight : (node.h || 110));
+  }
+
+  function getSubtreeHeight(node) {
     const kids = childrenMap.get(node.id) || [];
-    if (!kids.length) return 1;
-    return kids.reduce((acc, k) => acc + countLeaves(k), 0);
+    const selfH = getNodeHeight(node);
+    if (!kids.length) return selfH;
+    const kidsSum = kids.reduce((acc, k) => acc + getSubtreeHeight(k), 0) + gapY * (kids.length - 1);
+    return Math.max(selfH, kidsSum);
   }
 
   function layoutTree(node, x, yStart) {
     const kids = childrenMap.get(node.id) || [];
-    const totalLeaves = countLeaves(node);
-    const height = totalLeaves * dy;
+    const selfH = getNodeHeight(node);
+    const totalH = getSubtreeHeight(node);
     node.x = x;
-    node.y = Math.round(yStart + height / 2 - 45);
+    node.y = Math.round(yStart + totalH / 2 - selfH / 2);
 
     let curY = yStart;
     for (const k of kids) {
-      const kLeaves = countLeaves(k);
+      const kh = getSubtreeHeight(k);
       layoutTree(k, x + dx, curY);
-      curY += kLeaves * dy;
+      curY += kh + gapY;
     }
-    return height;
+    return totalH;
   }
 
   let startY = 80;
   for (const r of roots) {
     const h = layoutTree(r, 80, startY);
-    startY += h + 60;
+    startY += h + 64;
   }
 
   board.updatedAt = Date.now();
   state.view = { x: 40, y: 70, scale: 1 };
   saveLocal();
   renderAll();
-  showToast('Схема выровнена');
+  if (!silent) showToast('Схема выровнена');
 }
 
 function applyTheme() {
+  const isDark = state.settings.theme === 'dark';
   document.documentElement.setAttribute('data-theme', state.settings.theme);
+  document.documentElement.classList.toggle('dark', isDark);
+  const themeIcon = document.getElementById('theme-icon');
+  if (themeIcon) {
+    themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+  }
+  const style = state.settings.style || 'linear';
+  document.documentElement.setAttribute('data-style', style);
+  const edgeStyle = state.settings.edgeStyle || 'bezier';
+  const coloredEdges = state.settings.coloredEdges !== false;
+  document.querySelectorAll('.style-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.style === style);
+  });
+  document.querySelectorAll('.theme-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.themePick === state.settings.theme);
+  });
+  document.querySelectorAll('.edge-style-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.edgeStyle === edgeStyle);
+  });
+  document.querySelectorAll('.edge-color-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.edgeColor === (coloredEdges ? 'on' : 'off'));
+  });
+}
+
+// --- Zen Mode ---
+function toggleZenMode(force = null) {
+  state.zenMode = force === null ? !state.zenMode : Boolean(force);
+  document.body.classList.toggle('zen-mode', state.zenMode);
+  els.btnExitZen?.classList.toggle('hidden', !state.zenMode);
+  if (state.zenMode) {
+    els.boardsDrawer?.classList.add('hidden');
+    els.cardDrawer?.classList.add('hidden');
+    showToast('Zen-режим: нажмите Esc для выхода');
+  }
+}
+
+// --- 24h Trash ---
+const TRASH_KEY = 'mindflow_trash_v1';
+const TRASH_TTL_MS = 24 * 60 * 60 * 1000;
+
+function loadTrash() {
+  try {
+    const raw = localStorage.getItem(TRASH_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTrash(items) {
+  localStorage.setItem(TRASH_KEY, JSON.stringify(items));
+  updateTrashBadge();
+}
+
+function purgeTrashEntryMedia(entry) {
+  if (!state.supabase || !state.user) return;
+  const atts = entry.kind === 'attachment'
+    ? [entry.attachment]
+    : (entry.nodes || []).flatMap((n) => n.attachments || []);
+  for (const att of atts) {
+    if (!att?.storagePath) continue;
+    if (att.storageProvider === 'r2') {
+      state.supabase.functions.invoke('r2-upload', { body: { action: 'delete', key: att.storagePath } }).catch(() => {});
+    } else {
+      state.supabase.storage.from(STORAGE_BUCKET).remove([att.storagePath]).catch(() => {});
+    }
+  }
+}
+
+function pruneExpiredTrash() {
+  const now = Date.now();
+  const items = loadTrash();
+  const kept = [];
+  for (const item of items) {
+    if (item.expiresAt && item.expiresAt <= now) {
+      purgeTrashEntryMedia(item);
+    } else {
+      kept.push(item);
+    }
+  }
+  if (kept.length !== items.length) {
+    saveTrash(kept);
+  }
+  return kept;
+}
+
+function updateTrashBadge() {
+  if (!els.trashCountBadge) return;
+  const items = loadTrash().filter((i) => !i.expiresAt || i.expiresAt > Date.now());
+  els.trashCountBadge.textContent = String(items.length);
+  els.trashCountBadge.classList.toggle('hidden', items.length === 0);
+}
+
+function addToTrash(entry) {
+  const items = pruneExpiredTrash();
+  items.unshift({
+    ...entry,
+    trashId: uid(),
+    deletedAt: Date.now(),
+    expiresAt: Date.now() + TRASH_TTL_MS,
+  });
+  saveTrash(items.slice(0, 100));
+}
+
+function restoreTrashItem(trashId) {
+  const items = pruneExpiredTrash();
+  const idx = items.findIndex((i) => i.trashId === trashId);
+  if (idx < 0) return;
+  const [entry] = items.splice(idx, 1);
+  saveTrash(items);
+
+  const board = getActiveBoard();
+  if (!board) return;
+  pushUndo();
+  if (entry.kind === 'nodes' && Array.isArray(entry.nodes)) {
+    const existingIds = new Set(board.nodes.map((n) => n.id));
+    for (const n of entry.nodes) {
+      if (!existingIds.has(n.id)) {
+        board.nodes.push(n);
+      }
+    }
+    showToast(`Восстановлено карточек: ${entry.nodes.length}`);
+  } else if (entry.kind === 'attachment' && entry.attachment) {
+    const target = board.nodes.find((n) => n.id === entry.nodeId) || board.nodes[0];
+    if (target) {
+      if (!target.attachments) target.attachments = [];
+      target.attachments.push(entry.attachment);
+      if (state.selectedNodeId === target.id) renderDrawerAttachments(target);
+      showToast('Файл восстановлен');
+    }
+  }
+  board.updatedAt = Date.now();
+  saveLocal();
+  renderAll();
+  renderTrashModal();
+}
+
+function renderTrashModal() {
+  if (!els.trashList) return;
+  const items = pruneExpiredTrash();
+  els.trashList.innerHTML = '';
+  if (!items.length) {
+    els.trashList.innerHTML = '<div class="muted-text" style="padding:12px 0;text-align:center;">Корзина пуста</div>';
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'trash-item';
+    const leftHours = Math.max(1, Math.ceil((item.expiresAt - Date.now()) / (60 * 60 * 1000)));
+    const title = item.kind === 'attachment'
+      ? (item.attachment?.name || 'Файл')
+      : (item.nodes?.[0]?.title || 'Карточка');
+    const sub = item.kind === 'attachment'
+      ? `Вложение · ещё ${leftHours} ч.`
+      : `Карточек: ${item.nodes?.length || 1} · ещё ${leftHours} ч.`;
+    row.innerHTML = `
+      <div class="trash-item-info">
+        <div class="trash-item-title">${escapeHtml(title)}</div>
+        <div class="trash-item-meta">${escapeHtml(sub)}</div>
+      </div>
+      <button class="secondary-btn" type="button">Восстановить</button>
+    `;
+    row.querySelector('button')?.addEventListener('click', () => restoreTrashItem(item.trashId));
+    els.trashList.appendChild(row);
+  }
+}
+
+function renderSafeMarkdown(raw) {
+  if (!raw) return '';
+  const codeBlocks = [];
+  let text = String(raw).replace(/```([a-zA-Z0-9_-]*)\r?\n?([\s\S]*?)```/g, (_, _lang, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${escapeHtml(code.trim())}</code></pre>`);
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const formatInline = (s) => escapeHtml(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  let listType = null;
+  const closeList = () => {
+    if (listType) {
+      out.push(`</${listType}>`);
+      listType = null;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const blockMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+    if (blockMatch) {
+      closeList();
+      out.push(codeBlocks[Number(blockMatch[1])]);
+      continue;
+    }
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    const hMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
+    if (hMatch) {
+      closeList();
+      out.push(`<h4>${formatInline(hMatch[1])}</h4>`);
+      continue;
+    }
+    const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (listType !== 'ul') {
+        closeList();
+        listType = 'ul';
+        out.push('<ul>');
+      }
+      out.push(`<li>${formatInline(ulMatch[1])}</li>`);
+      continue;
+    }
+    const olMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      if (listType !== 'ol') {
+        closeList();
+        listType = 'ol';
+        out.push('<ol>');
+      }
+      out.push(`<li>${formatInline(olMatch[1])}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p>${formatInline(trimmed)}</p>`);
+  }
+  closeList();
+  return out.join('');
 }
 
 // --- Rendering ---
+function getHiddenDescendantIds(board) {
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    if (!n.parentId) continue;
+    if (!childrenMap.has(n.parentId)) childrenMap.set(n.parentId, []);
+    childrenMap.get(n.parentId).push(n.id);
+  }
+  const hidden = new Set();
+  const hideSubtree = (parentId) => {
+    const kids = childrenMap.get(parentId) || [];
+    for (const kidId of kids) {
+      if (!hidden.has(kidId)) {
+        hidden.add(kidId);
+        hideSubtree(kidId);
+      }
+    }
+  };
+  for (const n of board.nodes) {
+    if (n.collapsed) hideSubtree(n.id);
+  }
+  return hidden;
+}
+
+function countAllDescendants(board, nodeId) {
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    if (!n.parentId) continue;
+    if (!childrenMap.has(n.parentId)) childrenMap.set(n.parentId, []);
+    childrenMap.get(n.parentId).push(n.id);
+  }
+  let count = 0;
+  const stack = [...(childrenMap.get(nodeId) || [])];
+  const seen = new Set();
+  while (stack.length) {
+    const id = stack.pop();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    count++;
+    const kids = childrenMap.get(id) || [];
+    for (const k of kids) stack.push(k);
+  }
+  return count;
+}
+
+function findNextActionNodeIds(board) {
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    if (!n.parentId) continue;
+    if (!childrenMap.has(n.parentId)) childrenMap.set(n.parentId, []);
+    childrenMap.get(n.parentId).push(n);
+  }
+  const candidates = board.nodes.filter((n) => {
+    if (n.done) return false;
+    const kids = childrenMap.get(n.id) || [];
+    return kids.every((k) => k.done);
+  });
+  return new Set(candidates.slice(0, 3).map((n) => n.id));
+}
+
+function toggleNextActionMode() {
+  const board = getActiveBoard();
+  if (!board) return;
+  if (state.nextActionMode) {
+    state.nextActionMode = false;
+    els.btnNextAction?.classList.remove('active-tool');
+    renderAll();
+    showToast('Режим фокуса выключен');
+    return;
+  }
+  const focusIds = findNextActionNodeIds(board);
+  if (!focusIds.size) {
+    showToast('Все задачи уже выполнены!');
+    return;
+  }
+  state.nextActionMode = true;
+  els.btnNextAction?.classList.add('active-tool');
+  const firstId = [...focusIds][0];
+  const firstNode = board.nodes.find((n) => n.id === firstId);
+  if (firstNode && state.viewMode === 'canvas') {
+    const rect = els.viewport.getBoundingClientRect();
+    state.view.x = Math.round(rect.width / 2 - (firstNode.x + 125) * state.view.scale);
+    state.view.y = Math.round(rect.height / 2 - (firstNode.y + 45) * state.view.scale);
+    renderTransform();
+  }
+  renderAll();
+  showToast(`Ближайших задач к выполнению: ${focusIds.size}`);
+}
+
 function renderAll() {
   const board = getActiveBoard();
   if (!board) return;
   els.boardTitle.value = board.title;
   renderTransform();
-  renderNodes(board);
-  renderEdges(board);
+  if (state.viewMode === 'list') {
+    renderOutliner(board);
+  } else {
+    renderNodes(board);
+    renderEdges(board);
+  }
   renderBoardsList();
 }
 
@@ -211,16 +732,31 @@ function renderTransform() {
 function updateSelectionBar() {
   if (!els.selectionBar) return;
   const count = state.selectedNodeIds.size;
-  if (count > 0) {
+  if (count > 1) {
     els.selectionCount.textContent = `Выбрано: ${count}`;
     els.selectionBar.classList.remove('hidden');
   } else {
     els.selectionBar.classList.add('hidden');
   }
+  updateNodeAiBar();
+}
+
+function updateNodeAiBar() {
+  if (!els.nodeAiBar) return;
+  const shouldShow = state.viewMode === 'canvas' && Boolean(state.selectedNodeId) && state.selectedNodeIds.size <= 1;
+  els.nodeAiBar.classList.toggle('hidden', !shouldShow);
+  if (!shouldShow) {
+    els.nodeAiAskRow?.classList.add('hidden');
+  }
+  if (els.aiChatDrawer && !els.aiChatDrawer.classList.contains('hidden')) {
+    updateAiChatContext();
+  }
 }
 
 function renderNodes(board) {
   els.nodesLayer.innerHTML = '';
+  const hiddenIds = getHiddenDescendantIds(board);
+  const nextActionIds = state.nextActionMode ? findNextActionNodeIds(board) : null;
   const childrenMap = new Map();
   for (const n of board.nodes) {
     if (n.parentId) {
@@ -230,18 +766,32 @@ function renderNodes(board) {
   }
 
   for (const node of board.nodes) {
+    if (hiddenIds.has(node.id)) continue;
     if (state.hideDone && node.done) continue;
     const isSelected = state.selectedNodeIds.has(node.id) || node.id === state.selectedNodeId;
+    const isNextFocus = nextActionIds ? nextActionIds.has(node.id) : false;
+    const isDimmed = nextActionIds ? !isNextFocus : false;
     const card = document.createElement('div');
-    card.className = 'node-card' + (node.done ? ' done' : '') + (isSelected ? ' selected' : '');
+    card.className = 'node-card'
+      + (node.done ? ' done' : '')
+      + (isSelected ? ' selected' : '')
+      + (isNextFocus ? ' node-next-focus' : '')
+      + (isDimmed ? ' node-dimmed' : '');
     card.dataset.id = node.id;
     card.dataset.color = node.color || 'default';
     card.style.left = `${node.x}px`;
     card.style.top = `${node.y}px`;
+    if (node.w) card.style.width = `${node.w}px`;
+    if (node.h) card.style.minHeight = `${node.h}px`;
 
     const kids = childrenMap.get(node.id) || [];
     const doneKids = kids.filter((k) => k.done).length;
     const progressHtml = kids.length ? `<span class="node-progress">${doneKids}/${kids.length}</span>` : '';
+    const descCount = kids.length ? countAllDescendants(board, node.id) : 0;
+    const collapseBtnHtml = kids.length
+      ? `<button class="node-collapse-btn${node.collapsed ? ' is-collapsed' : ''}" title="${node.collapsed ? 'Развернуть ветку' : 'Свернуть ветку'}">${node.collapsed ? `+${descCount}` : '−'}</button>`
+      : '';
+    const attachmentsHtml = renderNodeAttachmentsHtml(node);
 
     card.innerHTML = `
       <div class="node-main">
@@ -250,17 +800,91 @@ function renderNodes(board) {
         </button>
         <div class="node-content">
           <div class="node-title">${escapeHtml(node.title || 'Без названия')}</div>
-          ${node.note ? `<div class="node-note-preview">${escapeHtml(node.note)}</div>` : ''}
+          ${node.note ? `<div class="node-note-preview md-preview">${renderSafeMarkdown(node.note)}</div>` : ''}
         </div>
       </div>
-      <div class="node-footer">
-        ${progressHtml}
-        <div class="node-actions">
-          <button class="node-btn edit-node" title="Открыть заметку и настройки">✎</button>
-          <button class="node-btn add-child" title="Добавить ветку линией">+ Ветка</button>
-        </div>
-      </div>
+      ${attachmentsHtml}
+      ${progressHtml ? `<div class="node-footer">${progressHtml}</div>` : ''}
+      <button class="node-btn edit-node" title="Открыть заметку и настройки">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      </button>
+      <button class="node-branch-btn add-child" title="Создать связанную карточку">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      ${collapseBtnHtml}
+      <div class="node-resize-handle" title="Изменить размер"></div>
     `;
+
+    card.querySelectorAll('.node-att-img, .node-att-chip, .node-yt-thumb').forEach((el) => {
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    });
+    card.querySelectorAll('.node-yt-thumb[data-yt-att-id]').forEach((ytEl) => {
+      ytEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const att = (node.attachments || []).find((a) => a.id === ytEl.dataset.ytAttId);
+        if (att?.url) window.open(att.url, '_blank', 'noopener');
+      });
+    });
+    card.querySelectorAll('.node-att-img').forEach((imgEl) => {
+      const att = (node.attachments || []).find((a) => a.id === imgEl.dataset.attId);
+      if (att?.encrypted) {
+        resolveEncryptedAttachmentUrl(att).then((blobUrl) => {
+          if (blobUrl) imgEl.src = blobUrl;
+        }).catch(() => {});
+      }
+      imgEl.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!att) return;
+        const resolved = await resolveEncryptedAttachmentUrl(att);
+        openImageLightbox(resolved, att.name);
+      });
+      imgEl.addEventListener('load', () => renderEdges(board));
+    });
+    card.querySelectorAll('.node-att-chip[data-video-att-id]').forEach((chipEl) => {
+      chipEl.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const att = (node.attachments || []).find((a) => a.id === chipEl.dataset.videoAttId);
+        if (!att) return;
+        try {
+          const resolved = await resolveEncryptedAttachmentUrl(att);
+          const videoEl = document.createElement('video');
+          videoEl.className = 'node-inline-video';
+          videoEl.controls = true;
+          videoEl.autoplay = true;
+          videoEl.playsInline = true;
+          videoEl.src = resolved;
+          videoEl.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+          videoEl.addEventListener('click', (ev) => ev.stopPropagation());
+          chipEl.replaceWith(videoEl);
+          renderEdges(board);
+        } catch {
+          showToast('Не удалось открыть видео');
+        }
+      });
+    });
+    card.querySelectorAll('.node-att-chip[data-enc-att-id]').forEach((chipEl) => {
+      chipEl.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const att = (node.attachments || []).find((a) => a.id === chipEl.dataset.encAttId);
+        if (!att) return;
+        try {
+          const blobUrl = await resolveEncryptedAttachmentUrl(att);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = att.name || 'file';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } catch {
+          showToast('Не удалось расшифровать файл');
+        }
+      });
+    });
 
     // 1-click checkbox
     card.querySelector('.node-check')?.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -281,6 +905,16 @@ function renderNodes(board) {
       addChildNode(node.id);
     });
 
+    // Collapse / Expand branch
+    card.querySelector('.node-collapse-btn')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.querySelector('.node-collapse-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      node.collapsed = !node.collapsed;
+      board.updatedAt = Date.now();
+      saveLocal();
+      renderAll();
+    });
+
     // Open details drawer
     card.querySelector('.edit-node')?.addEventListener('pointerdown', (e) => e.stopPropagation());
     card.querySelector('.edit-node')?.addEventListener('click', (e) => {
@@ -288,20 +922,23 @@ function renderNodes(board) {
       openCardDrawer(node.id);
     });
 
-    // Drag card (mouse + touch)
+    // Drag & Resize card (mouse + touch)
     setupCardDrag(card, node, board);
+    setupCardResize(card, node, board);
     els.nodesLayer.appendChild(card);
   }
   updateSelectionBar();
 }
 
 function renderEdges(board) {
+  const hiddenIds = getHiddenDescendantIds(board);
   const nodeMap = new Map(board.nodes.map((n) => [n.id, n]));
   const paths = [];
   const offset = 5000;
 
   for (const node of board.nodes) {
     if (!node.parentId) continue;
+    if (hiddenIds.has(node.id) || hiddenIds.has(node.parentId)) continue;
     if (state.hideDone && node.done) continue;
     const parent = nodeMap.get(node.parentId);
     if (!parent) continue;
@@ -361,14 +998,569 @@ function renderEdges(board) {
       }
     }
 
-    const d = `M ${x1 + offset} ${y1 + offset} C ${cx1 + offset} ${cy1 + offset}, ${cx2 + offset} ${cy2 + offset}, ${x2 + offset} ${y2 + offset}`;
-    paths.push(`<path class="edge-path ${node.done ? 'done' : ''}" d="${d}" />`);
+    const edgeStyle = state.settings.edgeStyle || 'bezier';
+    const coloredEdges = state.settings.coloredEdges !== false;
+    const edgeColor = coloredEdges
+      ? (node.color && node.color !== 'default' ? node.color : (parent.color && parent.color !== 'default' ? parent.color : ''))
+      : '';
+
+    let d;
+    if (edgeStyle === 'ortho') {
+      const sx = x1 + offset;
+      const sy = y1 + offset;
+      const ex = x2 + offset;
+      const ey = y2 + offset;
+      if (Math.abs(diffX) >= Math.abs(diffY)) {
+        const mx = (sx + ex) / 2;
+        const r = Math.min(12, Math.abs(mx - sx), Math.abs(ey - sy) / 2);
+        if (r < 2) {
+          d = `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ey} L ${ex} ${ey}`;
+        } else {
+          const dirX = ex >= sx ? 1 : -1;
+          const dirY = ey >= sy ? 1 : -1;
+          d = `M ${sx} ${sy} L ${mx - r * dirX} ${sy} Q ${mx} ${sy} ${mx} ${sy + r * dirY} L ${mx} ${ey - r * dirY} Q ${mx} ${ey} ${mx + r * dirX} ${ey} L ${ex} ${ey}`;
+        }
+      } else {
+        const my = (sy + ey) / 2;
+        const r = Math.min(12, Math.abs(my - sy), Math.abs(ex - sx) / 2);
+        if (r < 2) {
+          d = `M ${sx} ${sy} L ${sx} ${my} L ${ex} ${my} L ${ex} ${ey}`;
+        } else {
+          const dirX = ex >= sx ? 1 : -1;
+          const dirY = ey >= sy ? 1 : -1;
+          d = `M ${sx} ${sy} L ${sx} ${my - r * dirY} Q ${sx} ${my} ${sx + r * dirX} ${my} L ${ex - r * dirX} ${my} Q ${ex} ${my} ${ex} ${my + r * dirY} L ${ex} ${ey}`;
+        }
+      }
+    } else {
+      d = `M ${x1 + offset} ${y1 + offset} C ${cx1 + offset} ${cy1 + offset}, ${cx2 + offset} ${cy2 + offset}, ${x2 + offset} ${y2 + offset}`;
+    }
+    const colorAttr = edgeColor ? ` data-color="${escapeHtml(edgeColor)}"` : '';
+    paths.push(`<path class="edge-path ${node.done ? 'done' : ''}"${colorAttr} d="${d}" />`);
   }
   els.edgesLayer.innerHTML = paths.join('');
 }
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+// --- Attachments, Files & Links ---
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+function isValidHttpUrl(text) {
+  const trimmed = String(text || '').trim();
+  if (!/^https?:\/\/\S+$/i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {}
+  return null;
+}
+
+function getLinkLabel(url) {
+  try {
+    const u = new URL(url);
+    const path = u.pathname && u.pathname !== '/' ? u.pathname : '';
+    const full = u.hostname.replace(/^www\./, '') + path;
+    return full.length > 42 ? `${full.slice(0, 39)}...` : full;
+  } catch {
+    return url;
+  }
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressImageToWebP(file) {
+  const mime = String(file?.type || '');
+  if (!mime.startsWith('image/') || mime === 'image/svg+xml' || mime === 'image/gif') {
+    return { file, compressedFrom: null };
+  }
+  try {
+    let bitmap = null;
+    let width = 0;
+    let height = 0;
+    if (typeof createImageBitmap === 'function') {
+      bitmap = await createImageBitmap(file);
+      width = bitmap.width;
+      height = bitmap.height;
+    } else {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      URL.revokeObjectURL(url);
+      bitmap = img;
+      width = img.naturalWidth || img.width;
+      height = img.naturalHeight || img.height;
+    }
+    if (!width || !height) return { file, compressedFrom: null };
+
+    const maxSide = 1920;
+    const scale = Math.min(1, maxSide / Math.max(width, height));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { file, compressedFrom: null };
+    ctx.drawImage(bitmap, 0, 0, targetW, targetH);
+    if (typeof bitmap.close === 'function') bitmap.close();
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
+    if (!blob || (blob.size >= file.size && scale === 1)) {
+      return { file, compressedFrom: null };
+    }
+    const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
+    const webpFile = new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+    return { file: webpFile, compressedFrom: file.size };
+  } catch (err) {
+    console.warn('WebP compression skipped:', err);
+    return { file, compressedFrom: null };
+  }
+}
+
+async function uploadFileAttachment(rawFile) {
+  if (!rawFile) return null;
+  const origName = rawFile.name || '';
+  const { file, compressedFrom } = await compressImageToWebP(rawFile);
+  const isImg = String(file.type || '').startsWith('image/');
+  const type = isImg ? 'image' : 'file';
+  const displayName = file.name || origName || (isImg ? 'Изображение.webp' : 'Файл');
+
+  if (compressedFrom && compressedFrom - file.size > 10240) {
+    showToast(`Фото сжато в WebP: ${formatBytes(compressedFrom)} → ${formatBytes(file.size)}`);
+  }
+
+  const origFile = file;
+  let uploadTargetFile = file;
+  let ext = (displayName.split('.').pop() || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 10);
+  let contentType = file.type || 'application/octet-stream';
+  let isEncrypted = false;
+  const origMime = contentType;
+
+  if (state.supabase && state.user && state.activeMode === 'shared' && state.activeRoomId) {
+    const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+    if (room) {
+      if (!room.mediaKey) room.mediaKey = generateRandomMediaKey();
+      const mediaKey = await importMediaCryptoKey(room.mediaKey);
+      const encBytes = await encryptBytes(await file.arrayBuffer(), mediaKey);
+      uploadTargetFile = new File([encBytes], 'encrypted.enc', { type: 'application/octet-stream' });
+      ext = 'enc';
+      contentType = 'application/octet-stream';
+      isEncrypted = true;
+    }
+  }
+
+  if (state.supabase && state.user) {
+    // 1. Try Cloudflare R2 first if configured
+    if (state.r2Available !== false) {
+      try {
+        const { data: r2Data, error: r2Err } = await state.supabase.functions.invoke('r2-upload', {
+          body: { action: 'presign', ext, contentType, size: uploadTargetFile.size || 0 },
+        });
+        if (!r2Err && r2Data?.configured === true && r2Data?.full !== true && r2Data.uploadUrl) {
+          state.r2Available = true;
+          if (uploadTargetFile.size > R2_MAX_FILE_BYTES) {
+            showToast(`Файл «${displayName}» больше 500 МБ`);
+            return null;
+          }
+          const putRes = await fetch(r2Data.uploadUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body: uploadTargetFile,
+          });
+          if (!putRes.ok) throw new Error(`R2 PUT ${putRes.status}`);
+          if (isEncrypted) {
+            decryptedBlobUrls.set(r2Data.publicUrl, URL.createObjectURL(origFile));
+          }
+          return {
+            id: uid(),
+            type,
+            name: displayName,
+            url: r2Data.publicUrl,
+            size: origFile.size || 0,
+            storagePath: r2Data.key,
+            storageProvider: 'r2',
+            ...(isEncrypted ? { encrypted: true, mime: origMime } : {}),
+          };
+        } else if (!r2Err && r2Data?.configured === false) {
+          state.r2Available = false;
+        }
+      } catch (err) {
+        console.warn('R2 upload fallback to Supabase Storage:', err);
+      }
+    }
+
+    // 2. Fallback to Supabase Storage (up to 50 MB)
+    if (uploadTargetFile.size > CLOUD_MAX_FILE_BYTES) {
+      showToast(`Файл «${displayName}» больше 50 МБ`);
+      return null;
+    }
+    const safeKey = `${state.user.id}/${uid()}${ext ? `.${ext}` : ''}`;
+    const { error } = await state.supabase.storage.from(STORAGE_BUCKET).upload(safeKey, uploadTargetFile, {
+      contentType,
+      upsert: false,
+    });
+    if (error) {
+      console.error('Storage upload error:', error);
+      showToast(`Ошибка загрузки «${displayName}»`);
+      return null;
+    }
+    const { data } = state.supabase.storage.from(STORAGE_BUCKET).getPublicUrl(safeKey);
+    if (isEncrypted) {
+      decryptedBlobUrls.set(data.publicUrl, URL.createObjectURL(origFile));
+    }
+    return {
+      id: uid(),
+      type,
+      name: displayName,
+      url: data.publicUrl,
+      size: origFile.size || 0,
+      storagePath: safeKey,
+      storageProvider: 'supabase',
+      ...(isEncrypted ? { encrypted: true, mime: origMime } : {}),
+    };
+  }
+
+  if (file.size > LOCAL_MAX_FILE_BYTES) {
+    showToast('Без входа в аккаунт можно прикреплять файлы до 1.5 МБ. Войдите через Google для файлов до 50 МБ.');
+    return null;
+  }
+
+  const dataUrl = await fileToDataUrl(file);
+  return { id: uid(), type, name: displayName, url: dataUrl, size: file.size || 0 };
+}
+
+function attachItemsToTarget(attachments, { targetNodeId = null, clientX = null, clientY = null } = {}) {
+  const valid = (attachments || []).filter(Boolean);
+  if (!valid.length) return;
+
+  pushUndo();
+  const board = getActiveBoard();
+  let targetNode = targetNodeId ? board.nodes.find((n) => n.id === targetNodeId) : null;
+
+  if (targetNode) {
+    targetNode.attachments = [...(targetNode.attachments || []), ...valid];
+  } else {
+    const rect = els.viewport.getBoundingClientRect();
+    const cx = clientX ?? rect.left + rect.width / 2;
+    const cy = clientY ?? rect.top + rect.height / 2;
+    const x = Math.round((cx - rect.left - state.view.x) / state.view.scale - 110);
+    const y = Math.round((cy - rect.top - state.view.y) / state.view.scale - 45);
+    const first = valid[0];
+    targetNode = {
+      id: uid(),
+      parentId: null,
+      title: first.name || 'Вложение',
+      note: '',
+      done: false,
+      color: 'default',
+      x,
+      y,
+      attachments: valid,
+    };
+    board.nodes.push(targetNode);
+    state.selectedNodeId = targetNode.id;
+    state.selectedNodeIds = new Set([targetNode.id]);
+  }
+
+  board.updatedAt = Date.now();
+  saveLocal();
+  renderAll();
+  if (!els.cardDrawer.classList.contains('hidden') && state.selectedNodeId === targetNode.id) {
+    renderDrawerAttachments(targetNode);
+  }
+  showToast(valid.length > 1 ? `Добавлено вложений: ${valid.length}` : `Прикреплено: ${valid[0].name}`);
+}
+
+async function handleIncomingFiles(fileList, targetOpts = {}) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (!files.length) return;
+  if (state.supabase && state.user) {
+    showToast(files.length > 1 ? 'Загрузка файлов...' : 'Загрузка файла...');
+  }
+  const results = await Promise.all(files.map((f) => uploadFileAttachment(f)));
+  attachItemsToTarget(results, targetOpts);
+}
+
+function handleIncomingUrl(rawUrl, targetOpts = {}) {
+  const url = isValidHttpUrl(rawUrl);
+  if (!url) return false;
+  attachItemsToTarget([{ id: uid(), type: 'link', name: getLinkLabel(url), url, size: 0 }], targetOpts);
+  return true;
+}
+
+async function resolveEncryptedAttachmentUrl(att) {
+  if (!att?.encrypted) return att?.url || '';
+  if (decryptedBlobUrls.has(att.url)) return decryptedBlobUrls.get(att.url);
+  const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+  if (!room?.mediaKey) return att.url;
+  const res = await fetch(att.url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const encBuf = await res.arrayBuffer();
+  const key = await importMediaCryptoKey(room.mediaKey);
+  const plainBuf = await decryptBytes(encBuf, key);
+  const blob = new Blob([plainBuf], { type: att.mime || 'application/octet-stream' });
+  const blobUrl = URL.createObjectURL(blob);
+  decryptedBlobUrls.set(att.url, blobUrl);
+  return blobUrl;
+}
+
+function openYouTubeMiniPlayer(url) {
+  if (!url) return;
+  if (window.innerWidth > 768) {
+    const w = 860;
+    const h = 520;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - h) / 2));
+    const win = window.open(
+      url,
+      'mindflow_yt_player',
+      `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+    );
+    if (win) {
+      win.focus();
+      return;
+    }
+  }
+  window.open(url, '_blank', 'noopener');
+}
+
+function extractYouTubeId(url) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    if (host === 'youtu.be') {
+      const id = u.pathname.slice(1).split('/')[0];
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname === '/watch') {
+        const v = u.searchParams.get('v');
+        return v && /^[a-zA-Z0-9_-]{11}$/.test(v) ? v : null;
+      }
+      const m = u.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+      if (m) return m[1];
+    }
+  } catch {}
+  return null;
+}
+
+function isVideoAttachment(att) {
+  if (!att) return false;
+  if (att.type === 'video') return true;
+  if ((att.mime || '').startsWith('video/')) return true;
+  return /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(att.name || att.url || '');
+}
+
+function renderNodeAttachmentsHtml(node) {
+  const list = node.attachments;
+  if (!list || !list.length) return '';
+  const itemsHtml = list.map((att) => {
+    if (att.type === 'image') {
+      if (att.encrypted) {
+        return `<img class="node-att-img" alt="${escapeHtml(att.name)}" loading="lazy" draggable="false" data-att-id="${escapeHtml(att.id)}" />`;
+      }
+      return `<img class="node-att-img" src="${escapeHtml(att.url)}" alt="${escapeHtml(att.name)}" loading="lazy" draggable="false" data-att-id="${escapeHtml(att.id)}" />`;
+    }
+    if (att.type === 'link') {
+      const ytId = extractYouTubeId(att.url);
+      if (ytId) {
+        return `<div class="node-yt-thumb" data-yt-att-id="${escapeHtml(att.id)}" title="${escapeHtml(att.name)}"><img src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(att.name)}" loading="lazy" draggable="false" /><span class="node-yt-play"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg></span></div>`;
+      }
+    }
+    const isVideo = isVideoAttachment(att);
+    const icon = att.type === 'link' ? '🔗' : (isVideo ? '🎬' : '📄');
+    if (isVideo) {
+      return `<a class="node-att-chip" href="#" data-video-att-id="${escapeHtml(att.id)}" title="${escapeHtml(att.name)}"><span>${att.encrypted ? '🔒 ' : ''}${icon}</span><span class="node-att-name">${escapeHtml(att.name)}</span></a>`;
+    }
+    if (att.encrypted) {
+      return `<a class="node-att-chip" href="#" data-enc-att-id="${escapeHtml(att.id)}" title="${escapeHtml(att.name)}"><span>🔒 ${icon}</span><span class="node-att-name">${escapeHtml(att.name)}</span></a>`;
+    }
+    const dlAttr = att.type === 'file' ? ` download="${escapeHtml(att.name)}"` : '';
+    return `<a class="node-att-chip" href="${escapeHtml(att.url)}" target="_blank" rel="noopener"${dlAttr} title="${escapeHtml(att.name)}"><span>${icon}</span><span class="node-att-name">${escapeHtml(att.name)}</span></a>`;
+  }).join('');
+  return `<div class="node-attachments">${itemsHtml}</div>`;
+}
+
+function openImageLightbox(url, title, mediaType = 'image') {
+  if (!els.imageLightbox || !els.lightboxImg) return;
+  const mode = mediaType === true ? 'video' : (mediaType || 'image');
+  els.lightboxTitle.textContent = title || (mode === 'video' ? 'Видео' : (mode === 'youtube' ? 'YouTube' : 'Изображение'));
+  els.lightboxOpen.href = url;
+
+  if (mode !== 'image') {
+    els.lightboxImg.src = '';
+    els.lightboxImg.classList.add('hidden');
+  }
+  if (mode !== 'video' && els.lightboxVideo) {
+    els.lightboxVideo.pause();
+    els.lightboxVideo.removeAttribute('src');
+    els.lightboxVideo.load();
+    els.lightboxVideo.classList.add('hidden');
+  }
+  if (mode !== 'youtube' && els.lightboxIframe) {
+    els.lightboxIframe.src = '';
+    els.lightboxIframe.classList.add('hidden');
+  }
+
+  if (mode === 'youtube' && els.lightboxIframe) {
+    const ytId = extractYouTubeId(url);
+    if (ytId) {
+      els.lightboxIframe.src = `https://www.youtube.com/embed/${ytId}?autoplay=1`;
+      els.lightboxIframe.classList.remove('hidden');
+    }
+  } else if (mode === 'video' && els.lightboxVideo) {
+    els.lightboxVideo.src = url;
+    els.lightboxVideo.classList.remove('hidden');
+  } else {
+    els.lightboxImg.src = url;
+    els.lightboxImg.classList.remove('hidden');
+  }
+  els.imageLightbox.classList.remove('hidden');
+}
+
+function closeImageLightbox() {
+  if (!els.imageLightbox) return;
+  els.imageLightbox.classList.add('hidden');
+  if (els.lightboxImg) els.lightboxImg.src = '';
+  if (els.lightboxVideo) {
+    els.lightboxVideo.pause();
+    els.lightboxVideo.removeAttribute('src');
+    els.lightboxVideo.load();
+    els.lightboxVideo.classList.add('hidden');
+  }
+  if (els.lightboxIframe) {
+    els.lightboxIframe.src = '';
+    els.lightboxIframe.classList.add('hidden');
+  }
+}
+
+function renderDrawerAttachments(node) {
+  if (!els.detailAttachments) return;
+  els.detailAttachments.innerHTML = '';
+  const list = node?.attachments || [];
+  if (!list.length) return;
+
+  for (const att of list) {
+    const row = document.createElement('div');
+    row.className = 'detail-att-item';
+
+    if (att.type === 'image') {
+      const img = document.createElement('img');
+      img.className = 'detail-att-thumb';
+      img.alt = att.name;
+      if (att.encrypted) {
+        resolveEncryptedAttachmentUrl(att).then((u) => { img.src = u; }).catch(() => {});
+      } else {
+        img.src = att.url;
+      }
+      img.addEventListener('click', async () => {
+        const u = await resolveEncryptedAttachmentUrl(att);
+        openImageLightbox(u, att.name);
+      });
+      row.appendChild(img);
+    } else {
+      const iconBox = document.createElement('div');
+      iconBox.className = 'detail-att-icon';
+      iconBox.textContent = att.type === 'link' ? '🔗' : '📄';
+      row.appendChild(iconBox);
+    }
+
+    const info = document.createElement('div');
+    info.className = 'detail-att-info';
+    const link = document.createElement('a');
+    link.className = 'detail-att-link';
+    link.href = att.encrypted ? '#' : att.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    if (att.type === 'file' && !att.encrypted) link.download = att.name;
+    link.textContent = (att.encrypted ? '🔒 ' : '') + att.name;
+    if (att.type === 'image') {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const u = await resolveEncryptedAttachmentUrl(att);
+        openImageLightbox(u, att.name);
+      });
+    } else if (att.type === 'link' && extractYouTubeId(att.url)) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.open(att.url, '_blank', 'noopener');
+      });
+    } else if (isVideoAttachment(att)) {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          const u = await resolveEncryptedAttachmentUrl(att);
+          openImageLightbox(u, att.name, true);
+        } catch {
+          showToast('Не удалось открыть видео');
+        }
+      });
+    } else if (att.encrypted) {
+      link.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          const u = await resolveEncryptedAttachmentUrl(att);
+          const a = document.createElement('a');
+          a.href = u;
+          a.download = att.name || 'file';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } catch {
+          showToast('Не удалось расшифровать файл');
+        }
+      });
+    }
+    info.appendChild(link);
+
+    const meta = document.createElement('span');
+    meta.className = 'detail-att-meta';
+    meta.textContent = att.type === 'link' ? att.url : (formatBytes(att.size) || 'Файл');
+    info.appendChild(meta);
+    row.appendChild(info);
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'detail-att-remove';
+    delBtn.type = 'button';
+    delBtn.title = 'Удалить вложение';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', async () => {
+      pushUndo();
+      const board = getActiveBoard();
+      node.attachments = (node.attachments || []).filter((a) => a.id !== att.id);
+      addToTrash({ kind: 'attachment', nodeId: node.id, attachment: att });
+      board.updatedAt = Date.now();
+      saveLocal();
+      renderDrawerAttachments(node);
+      renderNodes(board);
+      renderEdges(board);
+      showToast('Файл перемещён в корзину (24 ч)');
+    });
+    row.appendChild(delBtn);
+
+    els.detailAttachments.appendChild(row);
+  }
 }
 
 // --- Card Drag & Canvas Pan/Zoom/Marquee ---
@@ -409,6 +1601,7 @@ function setupCardDrag(card, node, board) {
     }
 
     dragging = true;
+    state.isInteracting = true;
     moved = false;
     startX = e.clientX;
     startY = e.clientY;
@@ -434,10 +1627,11 @@ function setupCardDrag(card, node, board) {
     renderEdges(board);
   });
 
-  card.addEventListener('pointerup', (e) => {
+  function finishCardDrag(e) {
     if (!dragging) return;
     dragging = false;
-    card.releasePointerCapture(e.pointerId);
+    state.isInteracting = false;
+    try { card.releasePointerCapture(e.pointerId); } catch {}
     if (moved) {
       const movedPositions = new Map();
       for (const [id, orig] of origPositions.entries()) {
@@ -461,12 +1655,78 @@ function setupCardDrag(card, node, board) {
     } else {
       renderNodes(board);
     }
-  });
+  }
+
+  card.addEventListener('pointerup', finishCardDrag);
+  card.addEventListener('pointercancel', finishCardDrag);
 
   card.addEventListener('dblclick', (e) => {
     e.stopPropagation();
     openCardDrawer(node.id);
   });
+}
+
+function setupCardResize(card, node, board) {
+  const handle = card.querySelector('.node-resize-handle');
+  if (!handle) return;
+
+  let resizing = false;
+  let startX = 0;
+  let startY = 0;
+  let origW = 0;
+  let origH = 0;
+  let prevW = undefined;
+  let prevH = undefined;
+  let changed = false;
+
+  handle.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    resizing = true;
+    state.isInteracting = true;
+    changed = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    origW = card.offsetWidth;
+    origH = card.offsetHeight;
+    prevW = node.w;
+    prevH = node.h;
+    handle.setPointerCapture(e.pointerId);
+  });
+
+  handle.addEventListener('pointermove', (e) => {
+    if (!resizing) return;
+    const dx = (e.clientX - startX) / state.view.scale;
+    const dy = (e.clientY - startY) / state.view.scale;
+    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) changed = true;
+    const newW = Math.round(Math.min(680, Math.max(190, origW + dx)));
+    const newH = Math.round(Math.min(600, Math.max(96, origH + dy)));
+    node.w = newW;
+    node.h = newH;
+    card.style.width = `${newW}px`;
+    card.style.minHeight = `${newH}px`;
+    renderEdges(board);
+  });
+
+  function finishResize(e) {
+    if (!resizing) return;
+    resizing = false;
+    state.isInteracting = false;
+    try { handle.releasePointerCapture(e.pointerId); } catch {}
+    if (changed) {
+      const finalW = node.w;
+      const finalH = node.h;
+      node.w = prevW;
+      node.h = prevH;
+      pushUndo();
+      node.w = finalW;
+      node.h = finalH;
+      board.updatedAt = Date.now();
+      saveLocal();
+    }
+  }
+
+  handle.addEventListener('pointerup', finishResize);
+  handle.addEventListener('pointercancel', finishResize);
 }
 
 function setupViewportPanZoom() {
@@ -480,14 +1740,94 @@ function setupViewportPanZoom() {
   let rightDragged = false;
 
   els.viewport.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
     if (rightDragged) {
-      e.preventDefault();
       rightDragged = false;
+      return;
+    }
+
+    const cardEl = e.target.closest('.node-card');
+    const board = getActiveBoard();
+    if (cardEl && board) {
+      const nodeId = cardEl.dataset.id;
+      const node = board.nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      if (!state.selectedNodeIds.has(nodeId)) {
+        state.selectedNodeIds = new Set([nodeId]);
+        state.selectedNodeId = nodeId;
+        renderNodes(board);
+      }
+      showContextMenu(e.clientX, e.clientY, [
+        { label: 'Заметка и цвет', onClick: () => openCardDrawer(nodeId) },
+        {
+          label: 'Прикрепить файл',
+          onClick: () => {
+            pendingFileTarget = { targetNodeId: nodeId };
+            els.detailFileInput?.click();
+          },
+        },
+        {
+          label: 'Создать шаги с AI',
+          onClick: () => {
+            document.getElementById('ai-prompt-input').value = node.title;
+            updateAiModeBadge();
+            els.aiModal.classList.remove('hidden');
+          },
+        },
+        {
+          label: 'Check risks (AI)',
+          onClick: () => runAICriticOnNode(nodeId),
+        },
+        { type: 'sep' },
+        { label: 'Copy', kbd: 'Ctrl+C', onClick: copySelectedNodes },
+        { label: 'Paste', kbd: 'Ctrl+V', disabled: !state.clipboard.length, onClick: pasteClipboardNodes },
+        { type: 'sep' },
+        { label: 'Delete', kbd: 'Del', danger: true, onClick: deleteSelectedNodes },
+      ]);
+    } else {
+      showContextMenu(e.clientX, e.clientY, [
+        {
+          label: 'Insert file here',
+          onClick: () => {
+            pendingFileTarget = { clientX: e.clientX, clientY: e.clientY };
+            els.detailFileInput?.click();
+          },
+        },
+        { label: 'Paste', kbd: 'Ctrl+V', disabled: !state.clipboard.length, onClick: pasteClipboardNodes },
+        {
+          label: 'Создать план с AI',
+          onClick: () => {
+            updateAiModeBadge();
+            els.aiModal.classList.remove('hidden');
+          },
+        },
+        { type: 'sep' },
+        { label: 'Выделить все', kbd: 'Ctrl+A', onClick: selectAllNodes },
+        {
+          label: state.hideDone ? 'Показать выполненные' : 'Скрыть выполненные',
+          onClick: () => {
+            state.hideDone = !state.hideDone;
+            renderAll();
+            showToast(state.hideDone ? 'Выполненные скрыты' : 'Показаны все карточки');
+          },
+        },
+        { label: 'Выровнять схему', onClick: autoLayoutBoard },
+        {
+          label: 'Отцентрировать',
+          onClick: () => {
+            state.view = { x: 80, y: 100, scale: 1 };
+            renderTransform();
+          },
+        },
+        { type: 'sep' },
+        { label: 'Экспорт в PNG', onClick: () => exportBoardToPng(getActiveBoard()) },
+        { label: 'Экспорт в Markdown', onClick: () => exportBoardToMarkdown(getActiveBoard()) },
+      ]);
     }
   });
 
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls') || e.target.closest('.selection-bar')) return;
+    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls') || e.target.closest('#bottom-dock-wrapper') || e.target.closest('#zoom-controls-pill') || e.target.closest('.zoom-corner-controls') || e.target.closest('#ai-assist-popover') || e.target.closest('.selection-bar') || e.target.closest('.node-ai-bar')) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {
@@ -614,6 +1954,7 @@ function setupViewportPanZoom() {
 
   els.viewport.addEventListener('wheel', (e) => {
     e.preventDefault();
+    hideContextMenu();
     const factor = e.deltaY < 0 ? 1.08 : 0.92;
     const newScale = Math.min(2.2, Math.max(0.35, state.view.scale * factor));
     const rect = els.viewport.getBoundingClientRect();
@@ -626,17 +1967,61 @@ function setupViewportPanZoom() {
   }, { passive: false });
 }
 
+// --- Context Menu ---
+function hideContextMenu() {
+  els.contextMenu?.classList.add('hidden');
+}
+
+function showContextMenu(clientX, clientY, items) {
+  const menu = els.contextMenu;
+  if (!menu) return;
+  menu.innerHTML = '';
+
+  for (const item of items) {
+    if (item.type === 'sep') {
+      const sep = document.createElement('div');
+      sep.className = 'context-sep';
+      menu.appendChild(sep);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.className = 'context-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' is-disabled' : '');
+    if (item.disabled) btn.setAttribute('aria-disabled', 'true');
+    btn.innerHTML = `<span>${escapeHtml(item.label)}</span>${item.kbd ? `<span class="context-kbd">${escapeHtml(item.kbd)}</span>` : ''}`;
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (item.disabled) return;
+      hideContextMenu();
+      item.onClick?.();
+    });
+    menu.appendChild(btn);
+  }
+
+  menu.classList.remove('hidden');
+  const rect = menu.getBoundingClientRect();
+  const x = Math.min(clientX, window.innerWidth - rect.width - 8);
+  const y = Math.min(clientY, window.innerHeight - rect.height - 8);
+  menu.style.left = `${Math.max(8, x)}px`;
+  menu.style.top = `${Math.max(8, y)}px`;
+}
+
 // --- Node & Board CRUD ---
 function addRootNode() {
+  const rect = els.viewport.getBoundingClientRect();
+  addRootNodeAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+}
+
+function addRootNodeAt(clientX, clientY) {
   pushUndo();
   const board = getActiveBoard();
   const rect = els.viewport.getBoundingClientRect();
-  const x = Math.round((rect.width / 2 - state.view.x) / state.view.scale - 110);
-  const y = Math.round((rect.height / 2 - state.view.y) / state.view.scale - 45);
-  const node = { id: uid(), parentId: null, title: 'Новая задача', note: '', done: false, color: 'default', x, y };
+  const x = Math.round((clientX - rect.left - state.view.x) / state.view.scale - 110);
+  const y = Math.round((clientY - rect.top - state.view.y) / state.view.scale - 45);
+  const node = { id: uid(), parentId: null, title: 'New card', note: '', done: false, color: 'default', x, y };
   board.nodes.push(node);
   board.updatedAt = Date.now();
   state.selectedNodeId = node.id;
+  state.selectedNodeIds = new Set([node.id]);
   saveLocal();
   renderAll();
   openCardDrawer(node.id);
@@ -682,6 +2067,10 @@ function deleteNodeSubtree(nodeId) {
       }
     }
   }
+  const removedNodes = board.nodes.filter((n) => toDelete.has(n.id));
+  if (removedNodes.length) {
+    addToTrash({ kind: 'nodes', nodes: removedNodes });
+  }
   board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
   board.updatedAt = Date.now();
   for (const id of toDelete) state.selectedNodeIds.delete(id);
@@ -691,6 +2080,7 @@ function deleteNodeSubtree(nodeId) {
   }
   saveLocal();
   renderAll();
+  showToast('Перемещено в корзину (24 ч)');
 }
 
 function selectAllNodes() {
@@ -718,6 +2108,10 @@ function deleteSelectedNodes() {
       }
     }
   }
+  const removedNodes = board.nodes.filter((n) => toDelete.has(n.id));
+  if (removedNodes.length) {
+    addToTrash({ kind: 'nodes', nodes: removedNodes });
+  }
   const count = toDelete.size;
   board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
   board.updatedAt = Date.now();
@@ -734,7 +2128,10 @@ function copySelectedNodes() {
   const board = getActiveBoard();
   state.clipboard = board.nodes
     .filter((n) => state.selectedNodeIds.has(n.id))
-    .map((n) => ({ ...n }));
+    .map((n) => ({
+      ...n,
+      attachments: n.attachments ? n.attachments.map((a) => ({ ...a, id: uid() })) : undefined,
+    }));
   showToast(`Скопировано: ${state.clipboard.length}`);
 }
 
@@ -759,6 +2156,7 @@ function pasteClipboardNodes() {
       parentId: newParent,
       x: item.x + 40,
       y: item.y + 40,
+      attachments: item.attachments ? item.attachments.map((a) => ({ ...a, id: uid() })) : undefined,
     });
     newIds.add(newId);
   }
@@ -774,31 +2172,454 @@ function openCardDrawer(nodeId) {
   const board = getActiveBoard();
   const node = board.nodes.find((n) => n.id === nodeId);
   if (!node) return;
+  els.aiChatDrawer?.classList.add('hidden');
   state.selectedNodeId = nodeId;
   els.detailTitle.value = node.title;
   els.detailNote.value = node.note || '';
   els.detailColors.querySelectorAll('.color-swatch').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.color === (node.color || 'default'));
   });
+  renderDrawerAttachments(node);
   els.cardDrawer.classList.remove('hidden');
   renderNodes(board);
 }
 
 function renderBoardsList() {
   els.boardsList.innerHTML = '';
+  const query = (document.getElementById('boards-search-input')?.value || '').trim().toLowerCase();
   for (const b of state.boards) {
-    const item = document.createElement('div');
-    item.className = 'board-item' + (b.id === state.activeBoardId ? ' active' : '');
-    item.innerHTML = `<span>${escapeHtml(b.title)}</span><small style="color:var(--text-muted)">${b.nodes.length}</small>`;
+    if (query && !(b.title || '').toLowerCase().includes(query)) continue;
+    const doneCnt = (b.nodes || []).filter((n) => n.done).length;
+    const totalCnt = (b.nodes || []).length;
+    const isActive = state.activeMode === 'personal' && b.id === state.activeBoardId;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = isActive
+      ? 'board-item active w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
+      : 'board-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
+    item.innerHTML = `<div class="min-w-0 flex-1"><div class="truncate font-medium ${isActive ? 'text-primary' : 'text-on-surface'}">${escapeHtml(b.title)}</div><div class="mt-0.5 flex items-center gap-1.5 text-[11px] ${isActive ? 'text-primary/80' : 'text-on-surface-variant'}"><span>${doneCnt}/${totalCnt} cards</span></div></div>${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0"></span>' : ''}`;
     item.addEventListener('click', () => {
-      state.activeBoardId = b.id;
-      state.selectedNodeId = null;
-      els.cardDrawer.classList.add('hidden');
+      switchToPersonalBoard(b.id);
       els.boardsDrawer.classList.add('hidden');
-      saveLocal();
-      renderAll();
     });
     els.boardsList.appendChild(item);
+  }
+  updateRoomHeaderUI();
+  renderSharedRoomsList();
+}
+
+function updateRoomHeaderUI() {
+  if (!els.roomBadgeBar) return;
+  if (state.activeMode === 'shared' && state.activeRoomId) {
+    const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+    if (room) {
+      els.roomBadgeBar.classList.remove('hidden');
+      els.roomCodeText.textContent = room.roomCode;
+      const isOwner = room.ownerId === state.user?.id;
+      els.btnRotateRoomCode?.classList.toggle('hidden', !isOwner);
+      if (els.btnLeaveRoom) {
+        els.btnLeaveRoom.title = isOwner ? 'Удалить комнату' : 'Выйти из комнаты';
+      }
+      return;
+    }
+  }
+  els.roomBadgeBar.classList.add('hidden');
+}
+
+function renderSharedRoomsList() {
+  if (!els.sharedRoomsList) return;
+  els.sharedRoomsList.innerHTML = '';
+  if (els.sharedAuthHint) {
+    els.sharedAuthHint.classList.toggle('hidden', Boolean(state.user));
+  }
+  if (!state.user) return;
+  if (!state.sharedRooms.length) {
+    els.sharedRoomsList.innerHTML = '<p class="muted-text" style="padding: 8px 4px;">Пока нет общих комнат. Создайте новую или введите код сверху.</p>';
+    return;
+  }
+  for (const r of state.sharedRooms) {
+    const item = document.createElement('div');
+    item.className = 'board-item' + (state.activeMode === 'shared' && r.id === state.activeRoomId ? ' active' : '');
+    const isOwner = r.ownerId === state.user?.id;
+    item.innerHTML = `
+      <span>${escapeHtml(r.title)}</span>
+      <div class="room-item-meta">
+        ${isOwner ? '<span title="Вы владелец">👑</span>' : ''}
+        <span class="room-code-tag">${escapeHtml(r.roomCode)}</span>
+        <small style="color:var(--text-muted)">${r.nodes.length}</small>
+      </div>
+    `;
+    item.addEventListener('click', () => {
+      switchToSharedRoom(r.id);
+      els.boardsDrawer.classList.add('hidden');
+    });
+    els.sharedRoomsList.appendChild(item);
+  }
+}
+
+async function decryptRoomRow(r) {
+  const updatedAt = new Date(r.updated_at).getTime();
+  if (r.nodes && !Array.isArray(r.nodes) && r.nodes._e2ee === 1) {
+    const plainCode = state.roomKeys[r.id];
+    if (!plainCode) {
+      return {
+        id: r.id,
+        ownerId: r.owner_id,
+        roomCode: '🔒 Нужен код',
+        locked: true,
+        title: '🔒 Нужен код комнаты',
+        nodes: [],
+        mediaKey: null,
+        updatedAt,
+      };
+    }
+    try {
+      const key = await deriveRoomCryptoKey(plainCode);
+      const dec = await decryptJson(r.nodes, key);
+      return {
+        id: r.id,
+        ownerId: r.owner_id,
+        roomCode: plainCode,
+        locked: false,
+        title: dec.title || 'Общая комната',
+        nodes: Array.isArray(dec.nodes) ? dec.nodes : [],
+        mediaKey: dec.mediaKey || generateRandomMediaKey(),
+        updatedAt,
+      };
+    } catch (err) {
+      console.warn('Room decrypt error:', err);
+      return {
+        id: r.id,
+        ownerId: r.owner_id,
+        roomCode: '🔒 Ошибка ключа',
+        locked: true,
+        title: '🔒 Неверный код комнаты',
+        nodes: [],
+        mediaKey: null,
+        updatedAt,
+      };
+    }
+  }
+  return {
+    id: r.id,
+    ownerId: r.owner_id,
+    roomCode: r.room_code,
+    locked: false,
+    title: r.title || 'Общая комната',
+    nodes: Array.isArray(r.nodes) ? r.nodes : [],
+    mediaKey: null,
+    updatedAt,
+  };
+}
+
+async function switchToPersonalBoard(boardId) {
+  state.activeMode = 'personal';
+  state.activeRoomId = null;
+  state.selectedNodeId = null;
+  state.selectedNodeIds.clear();
+  state.undoStack = [];
+  remoteCursors.clear();
+  renderRemoteCursors();
+  if (boardId) state.activeBoardId = boardId;
+  if (state.roomRealtimeChannel && state.supabase) {
+    await state.supabase.removeChannel(state.roomRealtimeChannel);
+    state.roomRealtimeChannel = null;
+  }
+  els.cardDrawer.classList.add('hidden');
+  saveLocal();
+  renderAll();
+}
+
+async function switchToSharedRoom(roomId) {
+  const room = state.sharedRooms.find((r) => r.id === roomId);
+  if (!room) return;
+  state.activeMode = 'shared';
+  state.activeRoomId = room.id;
+  state.selectedNodeId = null;
+  state.selectedNodeIds.clear();
+  state.undoStack = [];
+  els.cardDrawer.classList.add('hidden');
+  renderAll();
+  await subscribeRoomRealtime(room.id);
+}
+
+async function loadSharedRooms() {
+  if (!state.supabase || !state.user) return;
+  try {
+    const { data, error } = await state.supabase
+      .from('mindflow_shared_rooms')
+      .select('id, owner_id, room_code, title, nodes, updated_at')
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+    state.sharedRooms = await Promise.all((data || []).map(decryptRoomRow));
+    renderSharedRoomsList();
+
+    const urlCode = new URLSearchParams(window.location.search).get('room');
+    if (urlCode) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('room');
+      window.history.replaceState({}, '', cleanUrl.toString());
+      await joinSharedRoomByCode(urlCode);
+    }
+  } catch (err) {
+    console.warn('Load shared rooms error:', err);
+  }
+}
+
+async function createSharedRoom() {
+  if (!state.supabase || !state.user) {
+    showToast('Войдите через Google, чтобы создать общую комнату');
+    els.authModal.classList.remove('hidden');
+    renderGoogleSignInButton();
+    return;
+  }
+  const plainCode = generatePlainRoomCode();
+  const codeHash = await sha256Hex(plainCode);
+  const mediaKey = generateRandomMediaKey();
+  const roomTitle = `Комната ${state.sharedRooms.length + 1}`;
+  const starter = [
+    { id: uid(), parentId: null, title: 'Общая идея', note: 'Поделитесь кодом комнаты с командой', done: false, color: 'indigo', x: 120, y: 180 },
+  ];
+  const key = await deriveRoomCryptoKey(plainCode);
+  const encPayload = await encryptJson({ title: roomTitle, nodes: starter, mediaKey }, key);
+
+  const { data, error } = await state.supabase.rpc('create_shared_room', {
+    p_title: '🔒 Зашифровано',
+    p_nodes: encPayload,
+    p_code_hash: codeHash,
+  });
+  if (error || !data) {
+    showToast(error?.message || 'Не удалось создать комнату');
+    return;
+  }
+  state.roomKeys[data.id] = plainCode;
+  const payload = { boards: state.boards, activeBoardId: state.activeBoardId, roomKeys: state.roomKeys };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  scheduleCloudPush();
+
+  const room = await decryptRoomRow(data);
+  state.sharedRooms.unshift(room);
+  els.boardsDrawer.classList.add('hidden');
+  await switchToSharedRoom(room.id);
+  try { await navigator.clipboard.writeText(plainCode); } catch {}
+  showToast(`🔒 Комната создана! Код: ${plainCode}`);
+}
+
+async function joinSharedRoomByCode(rawCode) {
+  const plainCode = normalizePlainRoomCode(rawCode);
+  if (!plainCode) {
+    showToast('Введите код комнаты');
+    return;
+  }
+  if (!state.supabase || !state.user) {
+    showToast('Войдите через Google, чтобы войти в общую комнату');
+    els.authModal.classList.remove('hidden');
+    renderGoogleSignInButton();
+    return;
+  }
+  const codeHash = await sha256Hex(plainCode);
+  let { data, error } = await state.supabase.rpc('join_shared_room', { p_code: codeHash });
+  if (error || !data) {
+    const legacyRes = await state.supabase.rpc('join_shared_room', { p_code: plainCode });
+    data = legacyRes.data;
+    error = legacyRes.error;
+  }
+  if (error || !data) {
+    showToast(error?.message || 'Комната с таким кодом не найдена');
+    return;
+  }
+  state.roomKeys[data.id] = plainCode;
+  const payload = { boards: state.boards, activeBoardId: state.activeBoardId, roomKeys: state.roomKeys };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  scheduleCloudPush();
+
+  const room = await decryptRoomRow(data);
+  const idx = state.sharedRooms.findIndex((r) => r.id === room.id);
+  if (idx >= 0) state.sharedRooms[idx] = room;
+  else state.sharedRooms.unshift(room);
+
+  if (els.joinRoomCode) els.joinRoomCode.value = '';
+  els.boardsDrawer.classList.add('hidden');
+  await switchToSharedRoom(room.id);
+  showToast(`🔒 Вы вошли в «${room.title}»`);
+}
+
+async function rotateActiveRoomCode() {
+  if (state.activeMode !== 'shared' || !state.activeRoomId || !state.supabase || !state.user) return;
+  const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+  if (!room) return;
+  const newPlainCode = generatePlainRoomCode();
+  const newCodeHash = await sha256Hex(newPlainCode);
+  const mediaKey = room.mediaKey || generateRandomMediaKey();
+  room.mediaKey = mediaKey;
+  const key = await deriveRoomCryptoKey(newPlainCode);
+  const encPayload = await encryptJson({ title: room.title, nodes: room.nodes, mediaKey }, key);
+
+  const { data, error } = await state.supabase.rpc('rotate_shared_room_code', {
+    p_room_id: room.id,
+    p_new_code_hash: newCodeHash,
+    p_new_nodes: encPayload,
+  });
+  if (error || !data) {
+    showToast(error?.message || 'Не удалось сменить код');
+    return;
+  }
+  state.roomKeys[room.id] = newPlainCode;
+  room.roomCode = newPlainCode;
+  const payload = { boards: state.boards, activeBoardId: state.activeBoardId, roomKeys: state.roomKeys };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  scheduleCloudPush();
+
+  updateRoomHeaderUI();
+  renderSharedRoomsList();
+  try { await navigator.clipboard.writeText(newPlainCode); } catch {}
+  showToast(`🔒 Новый код: ${newPlainCode} (передайте участникам)`);
+}
+
+async function leaveOrDeleteActiveRoom() {
+  if (state.activeMode !== 'shared' || !state.activeRoomId || !state.supabase || !state.user) return;
+  const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+  if (!room) return;
+  const isOwner = room.ownerId === state.user.id;
+  if (isOwner) {
+    if (!confirm(`Удалить общую комнату «${room.title}» для всех участников?`)) return;
+    const { error } = await state.supabase.from('mindflow_shared_rooms').delete().eq('id', room.id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    showToast('Комната удалена');
+  } else {
+    const { error } = await state.supabase
+      .from('mindflow_room_members')
+      .delete()
+      .eq('room_id', room.id)
+      .eq('user_id', state.user.id);
+    if (error) {
+      showToast(error.message);
+      return;
+    }
+    showToast('Вы вышли из комнаты');
+  }
+  state.sharedRooms = state.sharedRooms.filter((r) => r.id !== room.id);
+  await switchToPersonalBoard(state.activeBoardId);
+}
+
+// --- Live Cursors in Shared Rooms ---
+const remoteCursors = new Map();
+const CURSOR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#06b6d4'];
+
+function getCursorColorForId(id) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  return CURSOR_COLORS[Math.abs(hash) % CURSOR_COLORS.length];
+}
+
+function renderRemoteCursors() {
+  if (!els.cursorsLayer) return;
+  const now = Date.now();
+  els.cursorsLayer.innerHTML = '';
+  for (const [cid, cur] of remoteCursors.entries()) {
+    if (now - cur.ts > 8000) {
+      remoteCursors.delete(cid);
+      continue;
+    }
+    const el = document.createElement('div');
+    el.className = 'remote-cursor';
+    el.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
+    el.innerHTML = `
+      <svg class="remote-cursor-arrow" width="16" height="16" viewBox="0 0 24 24" fill="${escapeHtml(cur.color)}" stroke="#ffffff" stroke-width="1.5"><path d="M4 2l16 9-7 2-3 8z"/></svg>
+      <div class="remote-cursor-label" style="background:${escapeHtml(cur.color)}">${escapeHtml(cur.name || 'Участник')}</div>
+    `;
+    els.cursorsLayer.appendChild(el);
+  }
+}
+
+async function subscribeRoomRealtime(roomId) {
+  if (!state.supabase || !state.user) return;
+  remoteCursors.clear();
+  renderRemoteCursors();
+  if (state.roomRealtimeChannel) {
+    await state.supabase.removeChannel(state.roomRealtimeChannel);
+  }
+  state.roomRealtimeChannel = state.supabase
+    .channel(`room-${roomId}`)
+    .on('broadcast', { event: 'cursor' }, ({ payload }) => {
+      if (!payload || payload.clientId === CLIENT_ID) return;
+      remoteCursors.set(payload.clientId, {
+        x: payload.x,
+        y: payload.y,
+        name: payload.name,
+        color: payload.color || getCursorColorForId(payload.clientId),
+        ts: Date.now(),
+      });
+      renderRemoteCursors();
+    })
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'mindflow_shared_rooms',
+      filter: `id=eq.${roomId}`,
+    }, async (payload) => {
+      if (payload.eventType === 'DELETE') {
+        state.sharedRooms = state.sharedRooms.filter((r) => r.id !== roomId);
+        if (state.activeMode === 'shared' && state.activeRoomId === roomId) {
+          showToast('Комната удалена владельцем');
+          await switchToPersonalBoard(state.activeBoardId);
+        }
+        return;
+      }
+      const row = payload.new;
+      if (!row) return;
+      if (row.last_client_id === CLIENT_ID) return;
+      if (state.isInteracting) return;
+
+      const updated = await decryptRoomRow(row);
+      const idx = state.sharedRooms.findIndex((r) => r.id === updated.id);
+      if (idx >= 0) state.sharedRooms[idx] = updated;
+      if (state.activeMode === 'shared' && state.activeRoomId === updated.id) {
+        renderAll();
+      } else {
+        renderSharedRoomsList();
+      }
+    })
+    .subscribe();
+}
+
+function scheduleRoomPush() {
+  setSyncStatus('syncing', 'Saving...');
+  clearTimeout(state.roomSyncTimer);
+  state.roomSyncTimer = setTimeout(pushRoomToCloud, 500);
+}
+
+async function pushRoomToCloud() {
+  if (!state.supabase || !state.user || state.activeMode !== 'shared' || !state.activeRoomId) return;
+  const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+  if (!room || room.locked) return;
+  try {
+    const plainCode = state.roomKeys[room.id];
+    let dbTitle = room.title;
+    let dbNodes = room.nodes;
+    if (plainCode) {
+      if (!room.mediaKey) room.mediaKey = generateRandomMediaKey();
+      const key = await deriveRoomCryptoKey(plainCode);
+      dbTitle = '🔒 Зашифровано';
+      dbNodes = await encryptJson({ title: room.title, nodes: room.nodes, mediaKey: room.mediaKey }, key);
+    }
+    const { error } = await state.supabase
+      .from('mindflow_shared_rooms')
+      .update({
+        title: dbTitle,
+        nodes: dbNodes,
+        last_client_id: CLIENT_ID,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', room.id);
+    if (error) throw error;
+    setSyncStatus('synced', 'Synced');
+  } catch (err) {
+    console.error('Room push error:', err);
+    setSyncStatus('error', 'Ошибка сети');
   }
 }
 
@@ -815,7 +2636,11 @@ function updateAiModeBadge() {
   if (!textEl) return;
   const keys = parseAiKeys(state.settings.aiKey);
   if (keys.length) {
-    const providerName = state.settings.aiProvider === 'gemini' ? 'Gemini' : 'OpenRouter';
+    const providerName = state.settings.aiProvider === 'gemini'
+      ? 'Gemini'
+      : state.settings.aiProvider === 'openai'
+        ? 'ChatGPT'
+        : 'OpenRouter';
     textEl.textContent = `Активен: Ваш ключ ${providerName}` + (keys.length > 1 ? ` (пул: ${keys.length} шт.)` : '');
   } else if (state.supabase) {
     textEl.textContent = 'Активен: Общий бесплатный Gemini (сервер)';
@@ -824,11 +2649,12 @@ function updateAiModeBadge() {
   }
 }
 
-async function callAIForBreakdown(promptText) {
+async function callAIForBreakdown(promptText, customSysPrompt = null, opts = {}) {
   const { aiProvider, aiKey } = state.settings;
   const keys = parseAiKeys(aiKey);
+  const youtubeUrl = opts?.youtubeUrl || null;
 
-  const sysPrompt = 'Ты помощник по планированию. Разбей задачу пользователя на логическую иерархию шагов. Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без лишних вводных слов. Пример:\nГлавный шаг 1\n  Подшаг 1.1\n  Подшаг 1.2\nГлавный шаг 2';
+  const sysPrompt = customSysPrompt || 'Ты практичный эксперт-планировщик. Разбей задачу пользователя на 4–5 конкретных этапов и по 2–3 прикладных подшага. ЗАПРЕЩЕНО писать общие пустые фразы вроде «Изучение документации», «Анализ требований», «Настройка среды», «Подготовка к релизу» без конкретики. Называй реальные инструменты, файлы, метрики и конкретные действия (до 8–10 слов в пункте). Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без вводных слов и нумерации.';
 
   if (keys.length) {
     let lastError = null;
@@ -836,6 +2662,9 @@ async function callAIForBreakdown(promptText) {
       try {
         if (aiProvider === 'gemini') {
           const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
+          const parts = [];
+          if (youtubeUrl) parts.push({ file_data: { file_uri: youtubeUrl } });
+          parts.push({ text: `${sysPrompt}\n\nЗадача: ${promptText}` });
           const res = await fetch(url, {
             method: 'POST',
             headers: {
@@ -843,7 +2672,7 @@ async function callAIForBreakdown(promptText) {
               'x-goog-api-key': key,
             },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: `${sysPrompt}\n\nЗадача: ${promptText}` }] }],
+              contents: [{ parts }],
             }),
           });
           if (res.status === 429 || res.status === 403) {
@@ -853,6 +2682,28 @@ async function callAIForBreakdown(promptText) {
           if (!res.ok) throw new Error(`Ошибка Gemini (${res.status}). Проверьте ключ.`);
           const data = await res.json();
           return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        } else if (aiProvider === 'openai') {
+          const res = await fetch('https://api.openai.com/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${key}`,
+            },
+            body: JSON.stringify({
+              model: 'gpt-4o-mini',
+              messages: [
+                { role: 'system', content: sysPrompt },
+                { role: 'user', content: promptText },
+              ],
+            }),
+          });
+          if (res.status === 429 || res.status === 402) {
+            lastError = new Error(`Лимит на ключе OpenAI (${res.status})`);
+            continue;
+          }
+          if (!res.ok) throw new Error(`Ошибка ChatGPT (${res.status}). Проверьте ключ.`);
+          const data = await res.json();
+          return data.choices?.[0]?.message?.content || '';
         } else {
           const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
             method: 'POST',
@@ -885,9 +2736,9 @@ async function callAIForBreakdown(promptText) {
 
   // Fallback: shared Supabase Edge Function ("Общий бесплатный Gemini")
   if (state.supabase) {
-    const { data, error } = await state.supabase.functions.invoke('gemini-proxy', {
-      body: { prompt: promptText, systemPrompt: sysPrompt },
-    });
+    const body = { prompt: promptText, systemPrompt: sysPrompt };
+    if (youtubeUrl) body.youtubeUrl = youtubeUrl;
+    const { data, error } = await state.supabase.functions.invoke('gemini-proxy', { body });
     if (error) {
       throw new Error('Общий ИИ пока не настроен на сервере Supabase. Вставьте свой ключ в ⚙ Настройки или используйте вкладку «Через вашу подписку».');
     }
@@ -897,51 +2748,936 @@ async function callAIForBreakdown(promptText) {
   throw new Error('Добавьте бесплатный ключ Gemini в ⚙ Настройки или перейдите на вкладку «Через вашу подписку».');
 }
 
-function insertIndentedListAsBranches(rawText, anchorNodeId = null) {
+const AUTO_BRANCH_COLORS = ['indigo', 'emerald', 'amber', 'violet', 'rose'];
+
+function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor = null, topicTitle = null) {
   const board = getActiveBoard();
   const lines = rawText.split(/\r?\n/).map((l) => l.replace(/\t/g, '  ')).filter((l) => l.trim().length > 0);
   if (!lines.length) return 0;
 
   let parentNode = anchorNodeId ? board.nodes.find((n) => n.id === anchorNodeId) : null;
   if (!parentNode) {
-    const rect = els.viewport.getBoundingClientRect();
-    parentNode = {
-      id: uid(),
-      parentId: null,
-      title: 'План от ИИ',
-      note: '',
-      done: false,
-      color: 'indigo',
-      x: Math.round((rect.width / 2 - state.view.x) / state.view.scale - 220),
-      y: Math.round((rect.height / 2 - state.view.y) / state.view.scale - 40),
-    };
-    board.nodes.push(parentNode);
+    const cleanTopic = (topicTitle || '').trim();
+    const shortTopic = cleanTopic ? (cleanTopic.length > 56 ? `${cleanTopic.slice(0, 53)}...` : cleanTopic) : 'План от ИИ';
+    if (board.nodes.length === 1 && board.nodes[0].title === 'Главная идея') {
+      parentNode = board.nodes[0];
+      parentNode.title = shortTopic;
+      parentNode.note = '';
+      parentNode.color = 'indigo';
+    } else {
+      const rect = els.viewport.getBoundingClientRect();
+      parentNode = {
+        id: uid(),
+        parentId: null,
+        title: shortTopic,
+        note: '',
+        done: false,
+        color: 'indigo',
+        x: Math.round((rect.width / 2 - state.view.x) / state.view.scale - 220),
+        y: Math.round((rect.height / 2 - state.view.y) / state.view.scale - 40),
+      };
+      board.nodes.push(parentNode);
+    }
   }
 
-  const stack = [{ indent: -1, id: parentNode.id }];
-  let created = 0;
-
+  const parsed = [];
   for (const line of lines) {
     const match = line.match(/^(\s*)(?:[-*•]|\d+[.)]|\[[ xX]?\])?\s*(.+)$/);
     if (!match) continue;
     const indent = match[1].length;
     const title = match[2].trim();
-    if (!title) continue;
+    if (title) parsed.push({ indent, title });
+  }
+  if (!parsed.length) return 0;
 
-    while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
+  const minIndent = Math.min(...parsed.map((p) => p.indent));
+  const stack = [{ indent: -1, id: parentNode.id, color: parentNode.color || 'indigo' }];
+  let created = 0;
+  let topColorIdx = 0;
+
+  for (const item of parsed) {
+    while (stack.length > 1 && stack[stack.length - 1].indent >= item.indent) {
       stack.pop();
     }
-    const curParentId = stack[stack.length - 1].id;
-    const createdNode = addChildNode(curParentId, title, true);
+    const curParent = stack[stack.length - 1];
+    let branchColor = defaultColor;
+    if (!branchColor) {
+      if (item.indent === minIndent) {
+        branchColor = AUTO_BRANCH_COLORS[topColorIdx % AUTO_BRANCH_COLORS.length];
+        topColorIdx++;
+      } else {
+        branchColor = curParent.color || 'default';
+      }
+    }
+    const createdNode = addChildNode(curParent.id, item.title, true);
     if (createdNode) {
-      stack.push({ indent, id: createdNode.id });
+      createdNode.color = branchColor;
+      stack.push({ indent: item.indent, id: createdNode.id, color: branchColor });
       created++;
     }
   }
   board.updatedAt = Date.now();
   saveLocal();
   renderAll();
+  autoLayoutBoard(true);
   return created;
+}
+
+// --- Side AI Chat Drawer (with clickable next-step options & + To Map) ---
+let aiChatPending = false;
+
+function updateAiChatContext() {
+  if (!els.aiChatContext) return;
+  const board = getActiveBoard();
+  if (!board) return;
+  const node = state.selectedNodeId ? board.nodes.find((n) => n.id === state.selectedNodeId) : null;
+  if (node) {
+    const yt = getNodeYouTubeUrl(node);
+    const shortTitle = (node.title || 'Карточка').slice(0, 34);
+    els.aiChatContext.textContent = `Карточка: «${shortTitle}»${yt ? ' · YouTube' : ''}`;
+  } else {
+    els.aiChatContext.textContent = `Доска: «${(board.title || 'Mindflow').slice(0, 38)}» (${board.nodes.length} карт.)`;
+  }
+}
+
+function openAiChatDrawer() {
+  if (!els.aiChatDrawer) return;
+  els.cardDrawer?.classList.add('hidden');
+  els.aiChatDrawer.classList.remove('hidden');
+  updateAiChatContext();
+  renderAiChatMessages();
+  setTimeout(() => els.aiChatInput?.focus(), 60);
+}
+
+function parseChatOptions(raw) {
+  const parts = String(raw || '').split(/\n?\s*---OPTIONS---\s*\n?/i);
+  const text = (parts[0] || '').trim();
+  const optsRaw = (parts[1] || '').trim();
+  const options = optsRaw
+    ? optsRaw
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s*/, '').trim())
+        .filter((l) => l.length > 0 && l.length <= 80)
+        .slice(0, 3)
+    : [];
+  return { text, options };
+}
+
+function addChatReplyToMap(replyText) {
+  const board = getActiveBoard();
+  if (!board || !replyText) return;
+  const lines = String(replyText)
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/^#{1,3}\s+/, '').trimEnd())
+    .filter((l) => l.trim().length > 0 && !l.trim().startsWith('```'));
+  if (!lines.length) {
+    showToast('Нет строк для добавления на карту');
+    return;
+  }
+  pushUndo();
+  const count = insertIndentedListAsBranches(lines.join('\n'), state.selectedNodeId, null, 'Идеи из AI-чата');
+  showToast(count ? `Добавлено на карту: ${count}` : 'Не удалось добавить на карту');
+}
+
+function renderAiChatMessages() {
+  if (!els.aiChatMessages) return;
+  const board = getActiveBoard();
+  if (!board) return;
+  if (!Array.isArray(board.aiChat)) board.aiChat = [];
+  const msgs = board.aiChat;
+
+  els.aiChatMessages.innerHTML = '';
+  if (!msgs.length && !aiChatPending) {
+    els.aiChatMessages.innerHTML = `
+      <div class="ai-chat-welcome">
+        Спросите что угодно по доске, выбранной карточке или прикреплённому YouTube-видео.<br/><br/>
+        Обсуждайте свободно — на холст ничего не добавится, пока вы сами не нажмёте <strong>«+ На карту»</strong>.
+      </div>
+    `;
+    return;
+  }
+
+  msgs.forEach((msg, idx) => {
+    const wrap = document.createElement('div');
+    wrap.className = `ai-msg ${msg.role === 'user' ? 'user' : 'assistant'}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-msg-bubble md-preview';
+    bubble.innerHTML = msg.role === 'user' ? escapeHtml(msg.text) : renderSafeMarkdown(msg.text);
+    wrap.appendChild(bubble);
+
+    if (msg.role === 'assistant') {
+      const actions = document.createElement('div');
+      actions.className = 'ai-msg-actions';
+
+      const toMapBtn = document.createElement('button');
+      toMapBtn.className = 'ai-msg-action-btn';
+      toMapBtn.type = 'button';
+      toMapBtn.textContent = '+ На карту';
+      toMapBtn.addEventListener('click', () => addChatReplyToMap(msg.text));
+      actions.appendChild(toMapBtn);
+
+      if (state.selectedNodeId) {
+        const toNoteBtn = document.createElement('button');
+        toNoteBtn.className = 'ai-msg-action-btn';
+        toNoteBtn.type = 'button';
+        toNoteBtn.textContent = 'В заметку';
+        toNoteBtn.addEventListener('click', () => {
+          const curBoard = getActiveBoard();
+          const target = curBoard?.nodes.find((n) => n.id === state.selectedNodeId);
+          if (!target) return;
+          pushUndo();
+          target.note = target.note && target.note.trim() ? `${target.note.trim()}\n\n${msg.text}` : msg.text;
+          curBoard.updatedAt = Date.now();
+          saveLocal();
+          renderAll();
+          showToast('Добавлено в заметку карточки');
+        });
+        actions.appendChild(toNoteBtn);
+      }
+      wrap.appendChild(actions);
+
+      const isLatest = idx === msgs.length - 1 && !aiChatPending;
+      if (isLatest && Array.isArray(msg.options) && msg.options.length) {
+        const sugBox = document.createElement('div');
+        sugBox.className = 'ai-msg-suggestions';
+        for (const opt of msg.options) {
+          const optBtn = document.createElement('button');
+          optBtn.className = 'ai-suggest-btn';
+          optBtn.type = 'button';
+          optBtn.textContent = opt;
+          optBtn.addEventListener('click', () => sendAiChatMessage(opt));
+          sugBox.appendChild(optBtn);
+        }
+        wrap.appendChild(sugBox);
+      }
+    }
+
+    els.aiChatMessages.appendChild(wrap);
+  });
+
+  if (aiChatPending) {
+    const typing = document.createElement('div');
+    typing.className = 'ai-msg assistant';
+    typing.innerHTML = '<div class="ai-msg-bubble" style="color:var(--text-muted);">AI думает...</div>';
+    els.aiChatMessages.appendChild(typing);
+  }
+
+  els.aiChatMessages.scrollTop = els.aiChatMessages.scrollHeight;
+}
+
+async function sendAiChatMessage(overrideText = null) {
+  if (aiChatPending) return;
+  const board = getActiveBoard();
+  if (!board) return;
+  if (!Array.isArray(board.aiChat)) board.aiChat = [];
+
+  const rawText = (overrideText !== null ? String(overrideText) : (els.aiChatInput?.value || '')).trim();
+  if (!rawText) return;
+  if (overrideText === null && els.aiChatInput) {
+    els.aiChatInput.value = '';
+  }
+
+  const urlMatch = rawText.match(/https?:\/\/\S+/);
+  const msgYtId = urlMatch ? extractYouTubeId(urlMatch[0]) : null;
+  const selectedNode = state.selectedNodeId ? board.nodes.find((n) => n.id === state.selectedNodeId) : null;
+  const youtubeUrl = msgYtId
+    ? `https://www.youtube.com/watch?v=${msgYtId}`
+    : getNodeYouTubeUrl(selectedNode);
+
+  board.aiChat.push({ id: uid(), role: 'user', text: rawText, ts: Date.now() });
+  if (board.aiChat.length > 20) board.aiChat = board.aiChat.slice(-20);
+  board.updatedAt = Date.now();
+  saveLocal();
+
+  aiChatPending = true;
+  renderAiChatMessages();
+
+  const boardOutline = selectedNode
+    ? buildNodeContextForAI(board, selectedNode.id)
+    : `Доска: «${board.title || 'Mindflow'}»\nКарточки: ${board.nodes.slice(0, 25).map((n) => n.title).join(', ')}`;
+  const historyText = board.aiChat
+    .slice(-12, -1)
+    .map((m) => `${m.role === 'user' ? 'Пользователь' : 'AI'}: ${m.text}`)
+    .join('\n');
+
+  const fullPrompt = `${boardOutline}\n${historyText ? `\nИстория диалога:\n${historyText}\n` : ''}\nЗапрос пользователя: ${rawText}`;
+  const chatSysPrompt = 'Ты умный, лаконичный AI-ассистент внутри майндкарты Mindflow. Отвечай конкретно и без воды на русском языке (используй короткие списки, **жирный** текст, при необходимости блоки кода). В самом конце ответа ОБЯЗАТЕЛЬНО добавь разделитель на отдельной строке:\n---OPTIONS---\nи напиши 2–3 коротких логичных следующих шага/вопроса (каждый с новой строки, до 6 слов), которые пользователь может выбрать в 1 клик.';
+
+  try {
+    const rawReply = await callAIForBreakdown(fullPrompt, chatSysPrompt, { youtubeUrl });
+    const parsed = parseChatOptions(rawReply);
+    board.aiChat.push({
+      id: uid(),
+      role: 'assistant',
+      text: parsed.text || rawReply.trim(),
+      options: parsed.options,
+      ts: Date.now(),
+    });
+    if (board.aiChat.length > 20) board.aiChat = board.aiChat.slice(-20);
+    board.updatedAt = Date.now();
+    saveLocal();
+  } catch (err) {
+    board.aiChat.push({
+      id: uid(),
+      role: 'assistant',
+      text: `Ошибка: ${err.message || 'Не удалось получить ответ AI'}`,
+      options: [],
+      ts: Date.now(),
+    });
+  } finally {
+    aiChatPending = false;
+    renderAiChatMessages();
+  }
+}
+
+// --- Contextual Node AI (Breadcrumbs, Deepen, Explain, Critic, Ask) ---
+function buildNodeContextForAI(board, nodeId) {
+  const nodeMap = new Map(board.nodes.map((n) => [n.id, n]));
+  const chain = [];
+  const seen = new Set();
+  let cur = nodeMap.get(nodeId);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.unshift(cur.title || 'Без названия');
+    cur = cur.parentId ? nodeMap.get(cur.parentId) : null;
+  }
+  const target = nodeMap.get(nodeId);
+  const existingKids = board.nodes
+    .filter((n) => n.parentId === nodeId)
+    .map((n) => n.title || 'Без названия');
+
+  const lines = [`Доска: «${board.title || 'Mindflow'}»`, `Путь к карточке: ${chain.join(' → ')}`];
+  if (target?.note && target.note.trim()) {
+    lines.push(`Текущая заметка: ${target.note.trim().slice(0, 300)}`);
+  }
+  if (existingKids.length) {
+    lines.push(`Уже существующие ветки (не дублируй их): ${existingKids.join(', ')}`);
+  }
+  return lines.join('\n');
+}
+
+function setNodeAiBtnLoading(btnId, on) {
+  const btn = document.getElementById(btnId);
+  if (btn) btn.classList.toggle('loading', on);
+}
+
+function getNodeYouTubeUrl(node) {
+  for (const att of (node?.attachments || [])) {
+    if (att?.type === 'link' && att.url) {
+      const ytId = extractYouTubeId(att.url);
+      if (ytId) return `https://www.youtube.com/watch?v=${ytId}`;
+    }
+  }
+  return null;
+}
+
+async function runAIDeepenNode(nodeId) {
+  const board = getActiveBoard();
+  if (!board) return;
+  const node = board.nodes.find((n) => n.id === nodeId);
+  if (!node) return;
+
+  const ctx = buildNodeContextForAI(board, nodeId);
+  const youtubeUrl = getNodeYouTubeUrl(node);
+  const sysPrompt = 'Ты помощник по майндкартам. На основе контекста придумай 3–4 логические дочерние карточки для раскрытия темы. Ответь ТОЛЬКО строками в формате:\nЗаголовок :: Короткое пояснение в 1 предложение\nБез нумерации, без маркеров списка и без вводных слов.';
+  setNodeAiBtnLoading('btn-ai-bar-deepen', true);
+  showToast(youtubeUrl ? 'AI изучает видео и углубляет ветку...' : 'AI углубляет ветку...');
+  try {
+    const reply = await callAIForBreakdown(ctx, sysPrompt, { youtubeUrl });
+    const lines = reply.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) {
+      showToast('AI не вернул веток');
+      return;
+    }
+    pushUndo();
+    node.collapsed = false;
+    let created = 0;
+    for (const rawLine of lines) {
+      const cleaned = rawLine.replace(/^(?:[-*•]|\d+[.)])\s*/, '');
+      const parts = cleaned.split('::');
+      const title = (parts[0] || '').trim();
+      const note = parts.slice(1).join('::').trim();
+      if (!title) continue;
+      const child = addChildNode(nodeId, title, true);
+      if (child) {
+        if (note) child.note = note;
+        created++;
+      }
+    }
+    board.updatedAt = Date.now();
+    saveLocal();
+    renderAll();
+    showToast(created ? `Добавлено веток: ${created}` : 'AI не вернул веток');
+  } catch (err) {
+    showToast(err.message || 'Ошибка при углублении ветки');
+  } finally {
+    setNodeAiBtnLoading('btn-ai-bar-deepen', false);
+  }
+}
+
+async function runAIExpandNote(nodeId) {
+  const board = getActiveBoard();
+  if (!board) return;
+  const node = board.nodes.find((n) => n.id === nodeId);
+  if (!node) return;
+
+  const ctx = buildNodeContextForAI(board, nodeId);
+  const youtubeUrl = getNodeYouTubeUrl(node);
+  const sysPrompt = 'Ты лаконичный практичный эксперт. Объясни эту карточку максимально конкретно и без воды (4–6 строк на русском). Можно использовать короткий список (`- пункт`), **жирный** для акцентов и компактный блок кода (```...```), если речь про настройку/код. Без вводных фраз.';
+  setNodeAiBtnLoading('btn-ai-bar-explain', true);
+  showToast(youtubeUrl ? 'AI анализирует видео...' : 'AI готовит пояснение...');
+  try {
+    const reply = (await callAIForBreakdown(ctx, sysPrompt, { youtubeUrl })).trim();
+    if (!reply) {
+      showToast('AI вернул пустой ответ');
+      return;
+    }
+    pushUndo();
+    node.note = node.note && node.note.trim() ? `${node.note.trim()}\n\n${reply}` : reply;
+    if (state.selectedNodeId === nodeId && els.detailNote) {
+      els.detailNote.value = node.note;
+    }
+    board.updatedAt = Date.now();
+    saveLocal();
+    renderAll();
+    showToast('Пояснение добавлено в заметку');
+  } catch (err) {
+    showToast(err.message || 'Ошибка при создании пояснения');
+  } finally {
+    setNodeAiBtnLoading('btn-ai-bar-explain', false);
+  }
+}
+
+async function runAIAskOnNode(nodeId, question, mode = 'branches') {
+  const board = getActiveBoard();
+  if (!board) return;
+  const node = board.nodes.find((n) => n.id === nodeId);
+  if (!node || !question.trim()) return;
+
+  const ctx = buildNodeContextForAI(board, nodeId);
+  const youtubeUrl = getNodeYouTubeUrl(node);
+  const userPrompt = `${ctx}\n\nВопрос пользователя: ${question.trim()}`;
+  setNodeAiBtnLoading('btn-ai-bar-ask-toggle', true);
+  showToast(youtubeUrl ? 'AI смотрит видео и отвечает...' : 'AI отвечает...');
+  try {
+    if (mode === 'note') {
+      const sysPrompt = 'Ответь на вопрос пользователя по этой карточке кратко и по делу (2–4 предложения на русском, без markdown и воды).';
+      const reply = (await callAIForBreakdown(userPrompt, sysPrompt, { youtubeUrl })).trim();
+      if (!reply) return;
+      pushUndo();
+      node.note = node.note && node.note.trim() ? `${node.note.trim()}\n\n${reply}` : reply;
+      if (state.selectedNodeId === nodeId && els.detailNote) {
+        els.detailNote.value = node.note;
+      }
+      board.updatedAt = Date.now();
+      saveLocal();
+      renderAll();
+      showToast('Ответ добавлен в заметку');
+    } else {
+      const reply = await callAIForBreakdown(userPrompt, null, { youtubeUrl });
+      pushUndo();
+      node.collapsed = false;
+      const count = insertIndentedListAsBranches(reply, nodeId);
+      showToast(count ? `Добавлено веток: ${count}` : 'AI не вернул веток');
+    }
+  } catch (err) {
+    showToast(err.message || 'Ошибка AI');
+  } finally {
+    setNodeAiBtnLoading('btn-ai-bar-ask-toggle', false);
+  }
+}
+
+// --- AI Critic ("Адвокат дьявола") ---
+function serializeBranchForAI(board, rootNodeId) {
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    if (!n.parentId) continue;
+    if (!childrenMap.has(n.parentId)) childrenMap.set(n.parentId, []);
+    childrenMap.get(n.parentId).push(n);
+  }
+  const lines = [];
+  const walk = (id, depth) => {
+    const node = board.nodes.find((n) => n.id === id);
+    if (!node) return;
+    const pad = '  '.repeat(depth);
+    const status = node.done ? '[выполнено] ' : '';
+    const note = node.note ? ` (${node.note.replace(/\s+/g, ' ').slice(0, 120)})` : '';
+    lines.push(`${pad}${status}${node.title || 'Без названия'}${note}`);
+    const kids = childrenMap.get(id) || [];
+    for (const k of kids) walk(k.id, depth + 1);
+  };
+  walk(rootNodeId, 0);
+  return lines.join('\n');
+}
+
+async function runAICriticOnNode(nodeId) {
+  const board = getActiveBoard();
+  if (!board) return;
+  const node = board.nodes.find((n) => n.id === nodeId);
+  if (!node) return;
+
+  const ctx = buildNodeContextForAI(board, nodeId);
+  const branchOutline = serializeBranchForAI(board, nodeId);
+  const criticSysPrompt = 'Ты строгий, практичный «адвокат дьявола». Не хвали и не лей воду. Проанализируй ветку плана пользователя и найди 3–5 конкретных слабых мест, скрытых рисков, противоречий или забытых шагов. Ответь ТОЛЬКО коротким списком (каждая строка — одна конкретная проблема/риск до 10 слов, без вводных слов и нумерации).';
+  const userPrompt = `${ctx}\n\nПроверь эту ветку на риски и уязвимости:\n${branchOutline}`;
+
+  setNodeAiBtnLoading('btn-ai-bar-critic', true);
+  showToast('AI-критик анализирует ветку...');
+  try {
+    const reply = await callAIForBreakdown(userPrompt, criticSysPrompt);
+    pushUndo();
+    node.collapsed = false;
+    const count = insertIndentedListAsBranches(reply, nodeId, 'rose');
+    if (count > 0) {
+      showToast(`Найдено рисков и замечаний: ${count}`);
+    } else {
+      showToast('AI не вернул замечаний');
+    }
+  } catch (err) {
+    showToast(err.message || 'Не удалось запустить AI-критика');
+  } finally {
+    setNodeAiBtnLoading('btn-ai-bar-critic', false);
+  }
+}
+
+// --- Voice -> AI Branch ---
+let activeSpeechRec = null;
+function toggleVoiceInput({ autoGenerate = false } = {}) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    showToast('Голосовой ввод поддерживается в Chrome, Edge и Android');
+    return;
+  }
+
+  if (activeSpeechRec) {
+    try { activeSpeechRec.stop(); } catch {}
+    return;
+  }
+
+  const promptInput = document.getElementById('ai-prompt-input');
+  if (autoGenerate) {
+    updateAiModeBadge();
+    switchAiTab('ai-direct');
+    els.aiModal.classList.remove('hidden');
+    if (promptInput) promptInput.value = '';
+  }
+
+  const rec = new SpeechRec();
+  rec.lang = 'ru-RU';
+  rec.interimResults = true;
+  rec.continuous = false;
+  activeSpeechRec = rec;
+
+  const setListeningUI = (on) => {
+    els.btnVoiceAi?.classList.toggle('listening', on);
+    els.btnVoiceDock?.classList.toggle('listening', on);
+  };
+  setListeningUI(true);
+  showToast('Говорите... Нажмите ещё раз, чтобы остановить');
+
+  let finalTranscript = '';
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const t = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalTranscript += (finalTranscript ? ' ' : '') + t;
+      } else {
+        interim += t;
+      }
+    }
+    if (promptInput) {
+      promptInput.value = `${finalTranscript}${interim ? (finalTranscript ? ' ' : '') + interim : ''}`.trim();
+    }
+  };
+
+  rec.onerror = (event) => {
+    setListeningUI(false);
+    activeSpeechRec = null;
+    if (event.error === 'not-allowed') {
+      showToast('Нет доступа к микрофону. Разрешите в браузере.');
+    } else if (event.error !== 'aborted') {
+      showToast(`Ошибка распознавания: ${event.error}`);
+    }
+  };
+
+  rec.onend = () => {
+    setListeningUI(false);
+    activeSpeechRec = null;
+    const text = promptInput?.value.trim() || '';
+    if (autoGenerate && text) {
+      document.getElementById('btn-ai-generate')?.click();
+    }
+  };
+
+  try {
+    rec.start();
+  } catch {
+    setListeningUI(false);
+    activeSpeechRec = null;
+    showToast('Не удалось запустить микрофон');
+  }
+}
+
+// --- View Mode: Canvas <-> Outliner ---
+function setViewMode(mode) {
+  state.viewMode = mode === 'list' ? 'list' : 'canvas';
+  document.getElementById('btn-view-canvas')?.classList.toggle('active', state.viewMode === 'canvas');
+  document.getElementById('btn-view-list')?.classList.toggle('active', state.viewMode === 'list');
+  if (state.viewMode === 'list') {
+    els.viewport.classList.add('hidden');
+    els.outlinerView?.classList.remove('hidden');
+  } else {
+    els.outlinerView?.classList.add('hidden');
+    els.viewport.classList.remove('hidden');
+  }
+  updateNodeAiBar();
+  renderAll();
+}
+
+function renderOutliner(board) {
+  if (!els.outlinerContent) return;
+  const childrenMap = new Map();
+  const nodeIds = new Set(board.nodes.map((n) => n.id));
+  for (const n of board.nodes) {
+    const pid = n.parentId && nodeIds.has(n.parentId) ? n.parentId : '__root__';
+    if (!childrenMap.has(pid)) childrenMap.set(pid, []);
+    childrenMap.get(pid).push(n);
+  }
+  const nextActionIds = state.nextActionMode ? findNextActionNodeIds(board) : null;
+  const totalCount = board.nodes.length;
+  const doneCount = board.nodes.filter((n) => n.done).length;
+
+  els.outlinerContent.innerHTML = '';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'outliner-toolbar';
+  toolbar.innerHTML = `
+    <span class="outliner-stats">Всего задач: ${totalCount} · Выполнено: ${doneCount}</span>
+    <button id="btn-outliner-add-root" class="secondary-btn" type="button">+ Новая карточка</button>
+  `;
+  toolbar.querySelector('#btn-outliner-add-root')?.addEventListener('click', addRootNode);
+  els.outlinerContent.appendChild(toolbar);
+
+  const buildBranch = (node) => {
+    if (state.hideDone && node.done) return null;
+    const kids = childrenMap.get(node.id) || [];
+    const branch = document.createElement('div');
+    branch.className = 'outliner-branch';
+
+    const row = document.createElement('div');
+    row.className = 'outliner-row'
+      + (node.done ? ' done' : '')
+      + (nextActionIds && nextActionIds.has(node.id) ? ' next-focus' : '');
+
+    if (kids.length) {
+      const colBtn = document.createElement('button');
+      colBtn.className = 'outliner-collapse-btn';
+      colBtn.type = 'button';
+      colBtn.title = node.collapsed ? 'Развернуть' : 'Свернуть';
+      colBtn.textContent = node.collapsed ? `+${countAllDescendants(board, node.id)}` : '▾';
+      colBtn.addEventListener('click', () => {
+        node.collapsed = !node.collapsed;
+        board.updatedAt = Date.now();
+        saveLocal();
+        renderAll();
+      });
+      row.appendChild(colBtn);
+    } else {
+      const spacer = document.createElement('span');
+      spacer.className = 'outliner-collapse-spacer';
+      row.appendChild(spacer);
+    }
+
+    const checkBtn = document.createElement('button');
+    checkBtn.className = 'outliner-check';
+    checkBtn.type = 'button';
+    checkBtn.title = 'Отметить выполненным';
+    checkBtn.innerHTML = node.done
+      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>'
+      : '';
+    checkBtn.addEventListener('click', () => {
+      pushUndo();
+      node.done = !node.done;
+      board.updatedAt = Date.now();
+      saveLocal();
+      renderAll();
+    });
+    row.appendChild(checkBtn);
+
+    const main = document.createElement('div');
+    main.className = 'outliner-main';
+    const titleInput = document.createElement('input');
+    titleInput.className = 'outliner-title-input';
+    titleInput.type = 'text';
+    titleInput.value = node.title || '';
+    titleInput.placeholder = 'Название задачи...';
+    titleInput.addEventListener('input', () => {
+      node.title = titleInput.value;
+      board.updatedAt = Date.now();
+      saveLocal();
+    });
+    main.appendChild(titleInput);
+
+    if (node.note) {
+      const noteLine = document.createElement('div');
+      noteLine.className = 'outliner-note-line';
+      noteLine.textContent = node.note;
+      main.appendChild(noteLine);
+    }
+    row.appendChild(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'outliner-actions';
+
+    const addKidBtn = document.createElement('button');
+    addKidBtn.className = 'icon-btn small';
+    addKidBtn.type = 'button';
+    addKidBtn.title = 'Добавить подзадачу';
+    addKidBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    addKidBtn.addEventListener('click', () => {
+      node.collapsed = false;
+      addChildNode(node.id, 'Новый шаг', true);
+    });
+
+    const editBtn = document.createElement('button');
+    editBtn.className = 'icon-btn small';
+    editBtn.type = 'button';
+    editBtn.title = 'Детали и заметка';
+    editBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+    editBtn.addEventListener('click', () => openCardDrawer(node.id));
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'icon-btn small';
+    delBtn.type = 'button';
+    delBtn.title = 'Удалить';
+    delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+    delBtn.addEventListener('click', () => deleteNodeSubtree(node.id));
+
+    actions.append(addKidBtn, editBtn, delBtn);
+    row.appendChild(actions);
+    branch.appendChild(row);
+
+    if (kids.length && !node.collapsed) {
+      const kidsWrap = document.createElement('div');
+      kidsWrap.className = 'outliner-children';
+      for (const k of kids) {
+        const kidEl = buildBranch(k);
+        if (kidEl) kidsWrap.appendChild(kidEl);
+      }
+      if (kidsWrap.children.length) branch.appendChild(kidsWrap);
+    }
+    return branch;
+  };
+
+  const roots = childrenMap.get('__root__') || [];
+  for (const r of roots) {
+    const el = buildBranch(r);
+    if (el) els.outlinerContent.appendChild(el);
+  }
+}
+
+// --- Export: Markdown & PNG ---
+function sanitizeExportFilename(name) {
+  return (name || 'mindflow').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'mindflow';
+}
+
+function triggerDownloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportBoardToMarkdown(board) {
+  if (!board) return;
+  const nodeIds = new Set(board.nodes.map((n) => n.id));
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    const pid = n.parentId && nodeIds.has(n.parentId) ? n.parentId : '__root__';
+    if (!childrenMap.has(pid)) childrenMap.set(pid, []);
+    childrenMap.get(pid).push(n);
+  }
+
+  const lines = [`# ${board.title || 'Mindflow'}`, ''];
+  const walk = (id, depth) => {
+    const node = board.nodes.find((n) => n.id === id);
+    if (!node) return;
+    const pad = '  '.repeat(depth);
+    const mark = node.done ? '[x]' : '[ ]';
+    lines.push(`${pad}- ${mark} ${node.title || 'Без названия'}`);
+    if (node.note && node.note.trim()) {
+      for (const noteLine of node.note.trim().split(/\r?\n/)) {
+        lines.push(`${pad}  > ${noteLine}`);
+      }
+    }
+    for (const kid of (childrenMap.get(id) || [])) walk(kid.id, depth + 1);
+  };
+  for (const root of (childrenMap.get('__root__') || [])) walk(root.id, 0);
+
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/markdown;charset=utf-8' });
+  triggerDownloadBlob(blob, `${sanitizeExportFilename(board.title)}.md`);
+  showToast('Markdown скачан');
+}
+
+function exportBoardToPng(board) {
+  if (!board || !board.nodes.length) {
+    showToast('На схеме пока нет карточек');
+    return;
+  }
+  const hiddenIds = getHiddenDescendantIds(board);
+  const visibleNodes = board.nodes.filter((n) => !hiddenIds.has(n.id) && !(state.hideDone && n.done));
+  if (!visibleNodes.length) {
+    showToast('Нет видимых карточек для экспорта');
+    return;
+  }
+
+  const nodeSizes = new Map();
+  for (const n of visibleNodes) {
+    const dom = els.nodesLayer.querySelector(`[data-id="${n.id}"]`);
+    nodeSizes.set(n.id, {
+      w: dom ? dom.offsetWidth : (n.w || 250),
+      h: dom ? dom.offsetHeight : (n.h || 96),
+    });
+  }
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of visibleNodes) {
+    const sz = nodeSizes.get(n.id);
+    if (n.x < minX) minX = n.x;
+    if (n.y < minY) minY = n.y;
+    if (n.x + sz.w > maxX) maxX = n.x + sz.w;
+    if (n.y + sz.h > maxY) maxY = n.y + sz.h;
+  }
+
+  const pad = 64;
+  const width = Math.max(400, Math.round(maxX - minX + pad * 2));
+  const height = Math.max(300, Math.round(maxY - minY + pad * 2));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const cs = getComputedStyle(document.documentElement);
+  const bg = cs.getPropertyValue('--bg').trim() || '#0f1117';
+  const surface = cs.getPropertyValue('--surface').trim() || '#181c26';
+  const border = cs.getPropertyValue('--border').trim() || '#2c3344';
+  const text = cs.getPropertyValue('--text').trim() || '#eef2ff';
+  const muted = cs.getPropertyValue('--text-muted').trim() || '#9aa4b8';
+  const emerald = cs.getPropertyValue('--emerald').trim() || '#10b981';
+  const accent = cs.getPropertyValue('--accent').trim() || '#3b82f6';
+  const colorMap = {
+    indigo: accent,
+    emerald,
+    amber: cs.getPropertyValue('--amber').trim() || '#f59e0b',
+    rose: cs.getPropertyValue('--rose').trim() || '#f43f5e',
+    violet: cs.getPropertyValue('--violet').trim() || '#8b5cf6',
+  };
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const ox = pad - minX;
+  const oy = pad - minY;
+  const visibleMap = new Map(visibleNodes.map((n) => [n.id, n]));
+
+  // Draw edges
+  for (const n of visibleNodes) {
+    if (!n.parentId) continue;
+    const p = visibleMap.get(n.parentId);
+    if (!p) continue;
+    const ps = nodeSizes.get(p.id);
+    const ns = nodeSizes.get(n.id);
+    const x1 = p.x + ox + ps.w;
+    const y1 = p.y + oy + ps.h / 2;
+    const x2 = n.x + ox;
+    const y2 = n.y + oy + ns.h / 2;
+    const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.bezierCurveTo(x1 + dx, y1, x2 - dx, y2, x2, y2);
+    ctx.strokeStyle = n.done ? emerald : border;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  const drawRoundRect = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  };
+
+  const wrapLines = (str, maxW) => {
+    const words = (str || '').split(/\s+/);
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(test).width > maxW && cur) {
+        out.push(cur);
+        cur = w;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+
+  // Draw cards
+  for (const n of visibleNodes) {
+    const sz = nodeSizes.get(n.id);
+    const x = n.x + ox;
+    const y = n.y + oy;
+    drawRoundRect(x, y, sz.w, sz.h, 14);
+    ctx.fillStyle = surface;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = n.done ? emerald : (colorMap[n.color] || border);
+    ctx.stroke();
+
+    // Checkbox
+    drawRoundRect(x + 14, y + 14, 20, 20, 6);
+    if (n.done) {
+      ctx.fillStyle = emerald;
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = muted;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // Title
+    ctx.fillStyle = n.done ? muted : text;
+    ctx.font = '600 14px Inter, sans-serif';
+    const titleLines = wrapLines(n.title || 'Без названия', sz.w - 60).slice(0, 3);
+    titleLines.forEach((line, idx) => {
+      ctx.fillText(line, x + 44, y + 29 + idx * 19);
+    });
+
+    if (n.note) {
+      ctx.fillStyle = muted;
+      ctx.font = '400 12px Inter, sans-serif';
+      const noteY = y + 32 + titleLines.length * 19;
+      const noteLines = wrapLines(n.note, sz.w - 60).slice(0, 2);
+      noteLines.forEach((line, idx) => {
+        ctx.fillText(line, x + 44, noteY + idx * 16);
+      });
+    }
+  }
+
+  canvas.toBlob((blob) => {
+    if (blob) {
+      triggerDownloadBlob(blob, `${sanitizeExportFilename(board.title)}.png`);
+      showToast('PNG скачан');
+    }
+  }, 'image/png');
 }
 
 async function generateNoncePair() {
@@ -1006,7 +3742,8 @@ async function renderGoogleSignInButton(attempt = 0) {
 
 // --- Supabase Cloud Sync & Auth ---
 function setSyncStatus(mode, label) {
-  els.syncPill.className = `sync-pill ${mode}`;
+  els.syncPill.classList.remove('local', 'synced', 'syncing', 'error');
+  els.syncPill.classList.add(mode);
   els.syncPill.querySelector('.sync-text').textContent = label;
 }
 
@@ -1016,28 +3753,37 @@ function updateAuthUI() {
   const emailEl = document.getElementById('auth-user-email');
   const authBtn = document.getElementById('btn-auth');
   const avatarEl = document.getElementById('auth-avatar');
+  const chevronEl = document.getElementById('auth-chevron');
 
   if (state.user) {
     const avatarUrl = state.user.user_metadata?.avatar_url || state.user.user_metadata?.picture;
     const displayName = state.user.user_metadata?.full_name?.split(' ')[0] || state.user.email.split('@')[0];
     els.authBtnLabel.textContent = displayName;
     if (avatarEl && authBtn && avatarUrl) {
+      avatarEl.onerror = () => {
+        avatarEl.classList.add('hidden');
+        authBtn.classList.remove('has-avatar');
+        chevronEl?.classList.add('hidden');
+      };
       avatarEl.src = avatarUrl;
       avatarEl.classList.remove('hidden');
       authBtn.classList.add('has-avatar');
+      chevronEl?.classList.remove('hidden');
     } else if (avatarEl && authBtn) {
       avatarEl.classList.add('hidden');
       authBtn.classList.remove('has-avatar');
+      chevronEl?.classList.add('hidden');
     }
     loggedOutEl.classList.add('hidden');
     loggedInEl.classList.remove('hidden');
     emailEl.textContent = state.user.email;
   } else {
-    els.authBtnLabel.textContent = 'Войти';
+    els.authBtnLabel.textContent = 'Sign in';
     if (avatarEl && authBtn) {
       avatarEl.src = '';
       avatarEl.classList.add('hidden');
       authBtn.classList.remove('has-avatar');
+      chevronEl?.classList.add('hidden');
     }
     loggedOutEl.classList.remove('hidden');
     loggedInEl.classList.add('hidden');
@@ -1051,12 +3797,12 @@ async function initSupabase() {
     state.supabase = null;
     state.user = null;
     updateAuthUI();
-    setSyncStatus('local', 'Локально');
+    setSyncStatus('local', 'Local');
     return;
   }
 
   try {
-    setSyncStatus('syncing', 'Подключение...');
+    setSyncStatus('syncing', 'Connecting...');
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
     state.supabase = createClient(sbUrl.trim(), sbKey.trim());
 
@@ -1070,14 +3816,16 @@ async function initSupabase() {
       if (state.user) {
         await pullFromCloud();
         subscribeRealtime();
+        loadSharedRooms();
       } else {
-        setSyncStatus('local', 'Не в аккаунте');
+        setSyncStatus('local', 'Local');
       }
     });
 
     if (state.user) {
       await pullFromCloud();
       subscribeRealtime();
+      loadSharedRooms();
     } else {
       setSyncStatus('local', 'Войдите в аккаунт');
     }
@@ -1085,6 +3833,15 @@ async function initSupabase() {
     console.error('Supabase init error:', err);
     setSyncStatus('error', 'Ошибка облака');
   }
+}
+
+async function decodePersonalPayload(remote) {
+  if (!remote) return null;
+  if (remote._e2ee === 1 && remote.iv && remote.ct && state.user) {
+    const key = await deriveUserCryptoKey(state.user.id);
+    return decryptJson(remote, key);
+  }
+  return remote;
 }
 
 async function pullFromCloud() {
@@ -1099,15 +3856,28 @@ async function pullFromCloud() {
 
     if (error) throw error;
 
-    if (data?.payload?.boards?.length) {
-      state.boards = data.payload.boards;
-      state.activeBoardId = data.payload.activeBoardId || state.boards[0].id;
+    const decoded = await decodePersonalPayload(data?.payload);
+    if (decoded?.boards?.length) {
+      state.boards = decoded.boards;
+      state.activeBoardId = decoded.activeBoardId || state.boards[0].id;
+      if (decoded.roomKeys && typeof decoded.roomKeys === 'object') {
+        state.roomKeys = { ...state.roomKeys, ...decoded.roomKeys };
+      }
+      if (decoded.prefs && typeof decoded.prefs === 'object') {
+        if (decoded.prefs.aiProvider) state.settings.aiProvider = decoded.prefs.aiProvider;
+        if (typeof decoded.prefs.aiKey === 'string') state.settings.aiKey = decoded.prefs.aiKey;
+        if (decoded.prefs.style) state.settings.style = decoded.prefs.style;
+        if (decoded.prefs.theme) state.settings.theme = decoded.prefs.theme;
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+        applyTheme();
+        updateAiModeBadge();
+      }
       saveLocal(true);
       renderAll();
     } else {
       await pushToCloud();
     }
-    setSyncStatus('synced', 'Синхронизировано');
+    setSyncStatus('synced', 'Synced');
   } catch (err) {
     console.error('Cloud pull error:', err);
     setSyncStatus('error', 'Ошибка облака');
@@ -1126,36 +3896,69 @@ async function subscribeRealtime() {
       schema: 'public',
       table: 'mindflow_user_spaces',
       filter: `user_id=eq.${state.user.id}`,
-    }, (payload) => {
+    }, async (payload) => {
       const remote = payload.new?.payload;
-      if (remote?.boards?.length) {
-        state.boards = remote.boards;
+      if (!remote || remote.clientId === CLIENT_ID) return;
+      if (state.isInteracting) return;
+      try {
+        const decoded = await decodePersonalPayload(remote);
+        if (!decoded?.boards?.length) return;
+        state.boards = decoded.boards;
         if (!state.boards.find((b) => b.id === state.activeBoardId)) {
           state.activeBoardId = state.boards[0].id;
         }
+        if (decoded.roomKeys && typeof decoded.roomKeys === 'object') {
+          state.roomKeys = { ...state.roomKeys, ...decoded.roomKeys };
+        }
+        if (decoded.prefs && typeof decoded.prefs === 'object') {
+          if (decoded.prefs.aiProvider) state.settings.aiProvider = decoded.prefs.aiProvider;
+          if (typeof decoded.prefs.aiKey === 'string') state.settings.aiKey = decoded.prefs.aiKey;
+          if (decoded.prefs.style) state.settings.style = decoded.prefs.style;
+          if (decoded.prefs.theme) state.settings.theme = decoded.prefs.theme;
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+          applyTheme();
+          updateAiModeBadge();
+        }
         saveLocal(true);
         renderAll();
+      } catch (err) {
+        console.warn('Realtime personal decrypt error:', err);
       }
     })
     .subscribe();
 }
 
 function scheduleCloudPush() {
-  setSyncStatus('syncing', 'Сохранение...');
+  setSyncStatus('syncing', 'Saving...');
   clearTimeout(state.syncTimer);
-  state.syncTimer = setTimeout(pushToCloud, 600);
+  state.syncTimer = setTimeout(pushToCloud, 1200);
 }
 
 async function pushToCloud() {
   if (!state.supabase || !state.user) return;
   try {
+    const key = await deriveUserCryptoKey(state.user.id);
+    const enc = await encryptJson(
+      {
+        boards: state.boards,
+        activeBoardId: state.activeBoardId,
+        roomKeys: state.roomKeys,
+        prefs: {
+          aiProvider: state.settings.aiProvider,
+          aiKey: state.settings.aiKey,
+          style: state.settings.style,
+          theme: state.settings.theme,
+        },
+      },
+      key
+    );
     const { error } = await state.supabase.from('mindflow_user_spaces').upsert({
       user_id: state.user.id,
-      payload: { boards: state.boards, activeBoardId: state.activeBoardId },
+      payload: { ...enc, clientId: CLIENT_ID },
       updated_at: new Date().toISOString(),
     });
     if (error) throw error;
-    setSyncStatus('synced', 'Синхронизировано');
+    setSyncStatus('synced', 'Synced');
   } catch (err) {
     console.error('Cloud push error:', err);
     setSyncStatus('error', 'Ошибка сети');
@@ -1174,16 +3977,133 @@ function bindEvents() {
     renderBoardsList();
   });
 
+  document.getElementById('btn-zen-mode')?.addEventListener('click', () => toggleZenMode(true));
+  els.btnExitZen?.addEventListener('click', () => toggleZenMode(false));
+
+  document.getElementById('btn-open-trash')?.addEventListener('click', () => {
+    renderTrashModal();
+    els.trashModal?.classList.remove('hidden');
+  });
+  document.getElementById('btn-empty-trash')?.addEventListener('click', () => {
+    const items = loadTrash();
+    for (const item of items) purgeTrashEntryMedia(item);
+    saveTrash([]);
+    renderTrashModal();
+    showToast('Корзина очищена');
+  });
+
+  document.querySelectorAll('.edge-style-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.edgeStyle = btn.dataset.edgeStyle || 'bezier';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyTheme();
+      renderEdges(getActiveBoard());
+    });
+  });
+  document.querySelectorAll('.edge-color-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.coloredEdges = btn.dataset.edgeColor !== 'off';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyTheme();
+      renderEdges(getActiveBoard());
+    });
+  });
+
+  let lastCursorSentAt = 0;
+  els.viewport?.addEventListener('pointermove', (e) => {
+    if (state.activeMode !== 'shared' || !state.roomRealtimeChannel || state.viewMode !== 'canvas') return;
+    const now = Date.now();
+    if (now - lastCursorSentAt < 60) return;
+    lastCursorSentAt = now;
+    const rect = els.viewport.getBoundingClientRect();
+    const worldX = Math.round((e.clientX - rect.left - state.view.x) / state.view.scale);
+    const worldY = Math.round((e.clientY - rect.top - state.view.y) / state.view.scale);
+    const userName = state.user?.user_metadata?.full_name || state.user?.email?.split('@')[0] || 'Участник';
+    state.roomRealtimeChannel.send({
+      type: 'broadcast',
+      event: 'cursor',
+      payload: {
+        clientId: CLIENT_ID,
+        name: userName,
+        color: getCursorColorForId(CLIENT_ID),
+        x: worldX,
+        y: worldY,
+      },
+    }).catch(() => {});
+  });
+
+  document.getElementById('btn-ai-summary-generate')?.addEventListener('click', async () => {
+    const inputEl = document.getElementById('ai-summary-input');
+    const statusEl = document.getElementById('ai-summary-status');
+    const rawText = inputEl?.value.trim() || '';
+    if (!rawText) return;
+
+    const urlMatch = rawText.match(/https?:\/\/\S+/);
+    const ytId = urlMatch ? extractYouTubeId(urlMatch[0]) : null;
+    const youtubeUrl = ytId ? `https://www.youtube.com/watch?v=${ytId}` : null;
+    const customQuestion = youtubeUrl ? rawText.replace(urlMatch[0], '').trim() : '';
+
+    const clipped = rawText.slice(0, 12000);
+    statusEl.textContent = youtubeUrl
+      ? 'AI смотрит YouTube-видео и строит схему...'
+      : 'AI читает текст и строит конспект...';
+    statusEl.classList.remove('hidden');
+    try {
+      const sumPrompt = 'Ты редактор-структуризатор. Выдели главные тезисы и действия из материала пользователя и построй логическую карту-конспект (2–3 уровня). Ответь ТОЛЬКО списком с отступами (2 пробела на уровень), короткие ёмкие формулировки до 8 слов, без вводных слов.';
+      const promptToSend = youtubeUrl
+        ? (customQuestion || 'Проанализируй это YouTube-видео и построй конкретный структурированный план-конспект (4–5 главных тем и по 2–3 прикладных подпункта, без воды).')
+        : clipped;
+      const reply = await callAIForBreakdown(promptToSend, sumPrompt, { youtubeUrl });
+      const count = insertIndentedListAsBranches(
+        reply,
+        state.selectedNodeId,
+        null,
+        youtubeUrl ? (customQuestion || 'План по YouTube-видео') : null,
+      );
+      statusEl.classList.add('hidden');
+      els.aiModal.classList.add('hidden');
+      if (inputEl) inputEl.value = '';
+      showToast(`Создано карточек: ${count}`);
+    } catch (err) {
+      statusEl.textContent = err.message;
+    }
+  });
+
   document.getElementById('btn-add-root')?.addEventListener('click', addRootNode);
   document.getElementById('btn-undo')?.addEventListener('click', undo);
+  document.getElementById('btn-next-action')?.addEventListener('click', toggleNextActionMode);
+  document.getElementById('btn-voice-dock')?.addEventListener('click', () => toggleVoiceInput({ autoGenerate: true }));
+  document.getElementById('btn-voice-ai')?.addEventListener('click', () => toggleVoiceInput({ autoGenerate: false }));
+  document.getElementById('btn-view-canvas')?.addEventListener('click', () => setViewMode('canvas'));
+  document.getElementById('btn-view-list')?.addEventListener('click', () => setViewMode('list'));
+  document.getElementById('btn-export-png')?.addEventListener('click', () => exportBoardToPng(getActiveBoard()));
+  document.getElementById('btn-export-md')?.addEventListener('click', () => exportBoardToMarkdown(getActiveBoard()));
   document.getElementById('btn-auto-layout')?.addEventListener('click', autoLayoutBoard);
 
+  function setToolMode(mode) {
+    state.toolMode = mode === 'select' ? 'select' : 'pan';
+    const isSelect = state.toolMode === 'select';
+    const modeSelectBtn = document.getElementById('mode-select');
+    const modePanBtn = document.getElementById('mode-pan');
+    const modeSlider = document.getElementById('mode-slider-pill');
+    modeSelectBtn?.classList.toggle('active', isSelect);
+    modePanBtn?.classList.toggle('active', !isSelect);
+    if (modeSlider) modeSlider.style.transform = isSelect ? 'translateX(0px)' : 'translateX(32px)';
+    els.viewport.classList.toggle('select-mode', isSelect);
+  }
+
+  document.getElementById('mode-select')?.addEventListener('click', () => {
+    setToolMode('select');
+    showToast('Select mode (V)');
+  });
+  document.getElementById('mode-pan')?.addEventListener('click', () => {
+    setToolMode('pan');
+    showToast('Pan mode (H)');
+  });
+  setToolMode(state.toolMode);
+
   els.btnToolMode?.addEventListener('click', () => {
-    state.toolMode = state.toolMode === 'pan' ? 'select' : 'pan';
-    els.btnToolMode.textContent = state.toolMode === 'pan' ? '✋' : '⬚';
-    els.btnToolMode.classList.toggle('active-tool', state.toolMode === 'select');
-    els.viewport.classList.toggle('select-mode', state.toolMode === 'select');
-    showToast(state.toolMode === 'select' ? 'Режим выделения рамкой' : 'Режим перемещения (рука)');
+    setToolMode(state.toolMode === 'pan' ? 'select' : 'pan');
   });
 
   els.btnHideDone?.addEventListener('click', () => {
@@ -1202,39 +4122,179 @@ function bindEvents() {
     renderNodes(getActiveBoard());
   });
 
+  window.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  }, { capture: true });
+
+  els.contextMenu?.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#context-menu')) hideContextMenu();
+  });
+
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     const ctrl = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
+    const code = e.code;
 
-    if (ctrl && key === 'z') {
+    if (ctrl && code === 'KeyZ') {
       e.preventDefault();
       undo();
-    } else if (ctrl && key === 'a') {
+    } else if (ctrl && code === 'KeyA') {
       e.preventDefault();
       selectAllNodes();
-    } else if (ctrl && key === 'c') {
+    } else if (ctrl && code === 'KeyC') {
       if (state.selectedNodeIds.size) {
         e.preventDefault();
         copySelectedNodes();
-      }
-    } else if (ctrl && key === 'v') {
-      if (state.clipboard.length) {
-        e.preventDefault();
-        pasteClipboardNodes();
       }
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       if (state.selectedNodeIds.size) {
         e.preventDefault();
         deleteSelectedNodes();
       }
+    } else if (!ctrl && code === 'KeyV') {
+      e.preventDefault();
+      setToolMode('select');
+    } else if (!ctrl && code === 'KeyH') {
+      e.preventDefault();
+      setToolMode('pan');
+    } else if (!ctrl && code === 'KeyK') {
+      e.preventDefault();
+      toggleAiPopover();
     } else if (e.key === 'Escape') {
+      const aiPop = document.getElementById('ai-assist-popover');
+      if (aiPop && !aiPop.classList.contains('hidden')) {
+        aiPop.classList.add('hidden');
+        return;
+      }
+      if (state.zenMode) {
+        toggleZenMode(false);
+        return;
+      }
+      if (els.imageLightbox && !els.imageLightbox.classList.contains('hidden')) {
+        closeImageLightbox();
+        return;
+      }
+      hideContextMenu();
       state.selectedNodeIds.clear();
       state.selectedNodeId = null;
+      if (state.nextActionMode) {
+        state.nextActionMode = false;
+        els.btnNextAction?.classList.remove('active-tool');
+      }
       els.cardDrawer.classList.add('hidden');
-      renderNodes(getActiveBoard());
+      renderAll();
+    }
+  });
+
+  // --- Drag & Drop (files, images, links) ---
+  let dragCounter = 0;
+  let currentDropCard = null;
+
+  function hasDroppableData(dt) {
+    if (!dt || !dt.types) return false;
+    return dt.types.includes('Files') || dt.types.includes('text/uri-list') || dt.types.includes('text/plain');
+  }
+
+  function clearDropVisuals() {
+    els.dropOverlay?.classList.add('hidden');
+    if (currentDropCard) {
+      currentDropCard.classList.remove('drop-target');
+      currentDropCard = null;
+    }
+  }
+
+  window.addEventListener('dragenter', (e) => {
+    if (!hasDroppableData(e.dataTransfer)) return;
+    e.preventDefault();
+    dragCounter++;
+    els.dropOverlay?.classList.remove('hidden');
+  });
+
+  window.addEventListener('dragover', (e) => {
+    if (!hasDroppableData(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const cardEl = e.target.closest?.('.node-card') || null;
+    if (currentDropCard !== cardEl) {
+      currentDropCard?.classList.remove('drop-target');
+      currentDropCard = cardEl;
+      currentDropCard?.classList.add('drop-target');
+    }
+  });
+
+  window.addEventListener('dragleave', (e) => {
+    if (!hasDroppableData(e.dataTransfer)) return;
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) clearDropVisuals();
+  });
+
+  window.addEventListener('drop', async (e) => {
+    if (!hasDroppableData(e.dataTransfer)) return;
+    e.preventDefault();
+    dragCounter = 0;
+    const targetCard = e.target.closest?.('.node-card') || null;
+    const targetNodeId = targetCard?.dataset.id || null;
+    clearDropVisuals();
+
+    if (e.dataTransfer.files?.length) {
+      await handleIncomingFiles(e.dataTransfer.files, { targetNodeId, clientX: e.clientX, clientY: e.clientY });
+      return;
+    }
+
+    const uriList = e.dataTransfer.getData('text/uri-list') || '';
+    const plain = e.dataTransfer.getData('text/plain') || '';
+    const candidate = (uriList.split(/\r?\n/).find((l) => l.trim() && !l.trim().startsWith('#')) || plain).trim();
+    if (!handleIncomingUrl(candidate, { targetNodeId, clientX: e.clientX, clientY: e.clientY })) {
+      showToast('Перетащите файл, картинку или ссылку https://...');
+    }
+  });
+
+  // --- Ctrl+V / Paste (images, files, links, or internal card clipboard) ---
+  window.addEventListener('paste', async (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const targetNodeId = state.selectedNodeIds.size === 1 ? state.selectedNodeId : null;
+    const cd = e.clipboardData;
+
+    if (cd?.files?.length) {
+      e.preventDefault();
+      await handleIncomingFiles(cd.files, { targetNodeId });
+      return;
+    }
+
+    const itemFiles = [];
+    if (cd?.items) {
+      for (const item of cd.items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) itemFiles.push(f);
+        }
+      }
+    }
+    if (itemFiles.length) {
+      e.preventDefault();
+      await handleIncomingFiles(itemFiles, { targetNodeId });
+      return;
+    }
+
+    const text = (cd?.getData('text/plain') || '').trim();
+    if (isValidHttpUrl(text)) {
+      e.preventDefault();
+      handleIncomingUrl(text, { targetNodeId });
+      return;
+    }
+
+    if (state.clipboard.length) {
+      e.preventDefault();
+      pasteClipboardNodes();
     }
   });
   document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
@@ -1256,9 +4316,38 @@ function bindEvents() {
     applyTheme();
   });
 
+  document.querySelectorAll('.style-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.style = btn.dataset.style || 'linear';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyTheme();
+    });
+  });
+
+  document.querySelectorAll('.theme-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.theme = btn.dataset.themePick || 'dark';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyTheme();
+    });
+  });
+
   document.getElementById('btn-boards')?.addEventListener('click', () => {
     els.boardsDrawer.classList.toggle('hidden');
   });
+  document.getElementById('boards-search-input')?.addEventListener('input', renderBoardsList);
+
+  const dotHighlight = document.getElementById('canvas-dot-highlight');
+  if (dotHighlight && els.viewport) {
+    els.viewport.addEventListener('pointermove', (e) => {
+      dotHighlight.style.setProperty('--mouse-x', `${e.clientX}px`);
+      dotHighlight.style.setProperty('--mouse-y', `${e.clientY}px`);
+    });
+    els.viewport.addEventListener('pointerleave', () => {
+      dotHighlight.style.setProperty('--mouse-x', '-999px');
+      dotHighlight.style.setProperty('--mouse-y', '-999px');
+    });
+  }
 
   document.getElementById('btn-new-board')?.addEventListener('click', () => {
     const rootId = uid();
@@ -1269,11 +4358,46 @@ function bindEvents() {
       nodes: [{ id: rootId, parentId: null, title: 'Главная идея', note: '', done: false, color: 'indigo', x: 100, y: 180 }],
     };
     state.boards.push(newBoard);
+    state.activeMode = 'personal';
+    state.activeRoomId = null;
     state.activeBoardId = newBoard.id;
     els.boardsDrawer.classList.add('hidden');
     saveLocal();
     renderAll();
   });
+
+  document.querySelectorAll('.drawer-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.drawer-pane').forEach((p) => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(`drawer-pane-${tab.dataset.drawerTab}`)?.classList.add('active');
+    });
+  });
+
+  document.getElementById('btn-new-shared-room')?.addEventListener('click', createSharedRoom);
+  document.getElementById('btn-join-room')?.addEventListener('click', () => {
+    joinSharedRoomByCode(els.joinRoomCode?.value);
+  });
+  els.joinRoomCode?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      joinSharedRoomByCode(els.joinRoomCode.value);
+    }
+  });
+
+  els.btnCopyRoomCode?.addEventListener('click', async () => {
+    const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+    if (!room) return;
+    try {
+      await navigator.clipboard.writeText(room.roomCode);
+      showToast(`Код ${room.roomCode} скопирован!`);
+    } catch {
+      showToast(`Код комнаты: ${room.roomCode}`);
+    }
+  });
+  els.btnRotateRoomCode?.addEventListener('click', rotateActiveRoomCode);
+  els.btnLeaveRoom?.addEventListener('click', leaveOrDeleteActiveRoom);
 
   document.querySelectorAll('.close-drawer').forEach((btn) => {
     btn.addEventListener('click', () => document.getElementById(btn.dataset.target).classList.add('hidden'));
@@ -1318,8 +4442,59 @@ function bindEvents() {
     if (state.selectedNodeId) addChildNode(state.selectedNodeId);
   });
 
+  document.getElementById('btn-detail-duplicate')?.addEventListener('click', () => {
+    const board = getActiveBoard();
+    const src = board?.nodes.find((n) => n.id === state.selectedNodeId);
+    if (!board || !src) return;
+    pushUndo(board);
+    const copy = {
+      ...JSON.parse(JSON.stringify(src)),
+      id: uid(),
+      x: (src.x || 0) + 32,
+      y: (src.y || 0) + 32,
+    };
+    board.nodes.push(copy);
+    state.selectedNodeIds = new Set([copy.id]);
+    state.selectedNodeId = copy.id;
+    saveLocal();
+    renderAll();
+    openCardDrawer(copy.id);
+    showToast('Card duplicated');
+  });
+
   document.getElementById('btn-detail-delete')?.addEventListener('click', () => {
     if (state.selectedNodeId) deleteNodeSubtree(state.selectedNodeId);
+  });
+
+  document.getElementById('btn-detail-attach-file')?.addEventListener('click', () => {
+    pendingFileTarget = { targetNodeId: state.selectedNodeId };
+    els.detailFileInput?.click();
+  });
+
+  els.detailFileInput?.addEventListener('change', async () => {
+    if (els.detailFileInput.files?.length) {
+      const target = pendingFileTarget || { targetNodeId: state.selectedNodeId };
+      pendingFileTarget = {};
+      await handleIncomingFiles(els.detailFileInput.files, target);
+      els.detailFileInput.value = '';
+    }
+  });
+
+  function submitDetailLink() {
+    const raw = els.detailLinkInput?.value || '';
+    if (!handleIncomingUrl(raw, { targetNodeId: state.selectedNodeId })) {
+      showToast('Введите ссылку с http:// или https://');
+      return;
+    }
+    els.detailLinkInput.value = '';
+  }
+
+  document.getElementById('btn-detail-add-link')?.addEventListener('click', submitDetailLink);
+  els.detailLinkInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitDetailLink();
+    }
   });
 
   document.getElementById('btn-detail-ai-split')?.addEventListener('click', () => {
@@ -1329,6 +4504,64 @@ function bindEvents() {
       document.getElementById('ai-prompt-input').value = node.title;
       updateAiModeBadge();
       els.aiModal.classList.remove('hidden');
+    }
+  });
+  document.getElementById('btn-detail-ai-deepen')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAIDeepenNode(state.selectedNodeId);
+  });
+  document.getElementById('btn-detail-ai-explain')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAIExpandNote(state.selectedNodeId);
+  });
+  document.getElementById('btn-detail-ai-critic')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAICriticOnNode(state.selectedNodeId);
+  });
+
+  // Contextual 1-Click Node AI Bar
+  els.nodeAiBar?.addEventListener('pointerdown', (e) => e.stopPropagation());
+  document.getElementById('btn-ai-bar-deepen')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAIDeepenNode(state.selectedNodeId);
+  });
+  document.getElementById('btn-ai-bar-explain')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAIExpandNote(state.selectedNodeId);
+  });
+  document.getElementById('btn-ai-bar-critic')?.addEventListener('click', () => {
+    if (state.selectedNodeId) runAICriticOnNode(state.selectedNodeId);
+  });
+  document.getElementById('btn-ai-bar-ask-toggle')?.addEventListener('click', openAiChatDrawer);
+  els.btnAiAskMode?.addEventListener('click', () => {
+    const next = els.btnAiAskMode.dataset.mode === 'branches' ? 'note' : 'branches';
+    els.btnAiAskMode.dataset.mode = next;
+    els.btnAiAskMode.textContent = next === 'branches' ? 'Ветками' : 'В заметку';
+  });
+  const submitNodeAsk = () => {
+    const q = els.nodeAiAskInput?.value.trim() || '';
+    if (!q || !state.selectedNodeId) return;
+    const mode = els.btnAiAskMode?.dataset.mode || 'branches';
+    els.nodeAiAskInput.value = '';
+    els.nodeAiAskRow?.classList.add('hidden');
+    runAIAskOnNode(state.selectedNodeId, q, mode);
+  };
+  document.getElementById('btn-ai-ask-send')?.addEventListener('click', submitNodeAsk);
+  els.nodeAiAskInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitNodeAsk();
+    } else if (!ctrl && code === 'KeyV') {
+      e.preventDefault();
+      setToolMode('select');
+    } else if (!ctrl && code === 'KeyH') {
+      e.preventDefault();
+      setToolMode('pan');
+    } else if (!ctrl && code === 'KeyK') {
+      e.preventDefault();
+      toggleAiPopover();
+    } else if (e.key === 'Escape') {
+      const aiPop = document.getElementById('ai-assist-popover');
+      if (aiPop && !aiPop.classList.contains('hidden')) {
+        aiPop.classList.add('hidden');
+        return;
+      }
+      els.nodeAiAskRow?.classList.add('hidden');
     }
   });
 
@@ -1385,19 +4618,179 @@ function bindEvents() {
     showToast('Синхронизировано');
   });
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    clearTimeout(state.syncTimer);
+    clearTimeout(state.roomSyncTimer);
+    if (state.realtimeChannel && state.supabase) {
+      await state.supabase.removeChannel(state.realtimeChannel);
+      state.realtimeChannel = null;
+    }
+    if (state.roomRealtimeChannel && state.supabase) {
+      await state.supabase.removeChannel(state.roomRealtimeChannel);
+      state.roomRealtimeChannel = null;
+    }
     if (state.supabase) await state.supabase.auth.signOut();
+    localStorage.removeItem(STORAGE_KEY);
+    const def = createDefaultData();
+    state.boards = def.boards;
+    state.activeBoardId = def.activeBoardId;
+    state.activeMode = 'personal';
+    state.activeRoomId = null;
+    state.sharedRooms = [];
+    state.roomKeys = {};
+    state.settings.aiKey = '';
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    updateAiModeBadge();
+    for (const blobUrl of decryptedBlobUrls.values()) {
+      try { URL.revokeObjectURL(blobUrl); } catch {}
+    }
+    decryptedBlobUrls.clear();
+    state.selectedNodeId = null;
+    state.selectedNodeIds.clear();
+    state.undoStack = [];
+    state.clipboard = [];
+    els.cardDrawer.classList.add('hidden');
+    els.boardsDrawer.classList.add('hidden');
     els.authModal.classList.add('hidden');
+    renderAll();
     showToast('Вы вышли из аккаунта');
   });
 
-  document.getElementById('btn-ai')?.addEventListener('click', () => {
+  let aiPopoverMode = 'map';
+  function toggleAiPopover(force = null) {
+    const pop = document.getElementById('ai-assist-popover');
+    if (!pop) return;
+    const willOpen = force === null ? pop.classList.contains('hidden') : Boolean(force);
+    pop.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      const keyInput = document.getElementById('ai-api-key-input');
+      if (keyInput && !keyInput.value && state.settings.aiKey) {
+        keyInput.value = state.settings.aiKey;
+      }
+      setTimeout(() => document.getElementById('ai-popover-input')?.focus(), 40);
+    }
+  }
+
+  document.getElementById('btn-ai')?.addEventListener('click', () => toggleAiPopover());
+  document.getElementById('ai-close-btn')?.addEventListener('click', () => toggleAiPopover(false));
+  document.getElementById('ai-api-toggle')?.addEventListener('click', () => {
+    document.getElementById('ai-api-settings')?.classList.toggle('hidden');
+  });
+  document.getElementById('ai-api-save-btn')?.addEventListener('click', () => {
+    const val = (document.getElementById('ai-api-key-input')?.value || '').trim();
+    state.settings.aiKey = val;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    updateAiModeBadge?.();
+    document.getElementById('ai-api-settings')?.classList.add('hidden');
+    showToast(val ? 'API key saved' : 'API key cleared');
+  });
+  document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      aiPopoverMode = chip.dataset.aiMode || 'map';
+    });
+  });
+
+  async function runAiPopoverGenerate() {
+    const input = document.getElementById('ai-popover-input');
+    const text = (input?.value || '').trim();
+    if (aiPopoverMode === 'risks') {
+      const board = getActiveBoard();
+      const targetId = state.selectedNodeId || board?.nodes?.[0]?.id;
+      if (!targetId) {
+        showToast('Select a card first');
+        return;
+      }
+      toggleAiPopover(false);
+      await runAICriticOnNode(targetId);
+      return;
+    }
+    if (!text) {
+      showToast('Describe a task or paste text');
+      input?.focus();
+      return;
+    }
+    if (aiPopoverMode === 'summary') {
+      const sumInput = document.getElementById('ai-summary-input');
+      if (sumInput) sumInput.value = text;
+      toggleAiPopover(false);
+      document.getElementById('btn-ai-summary-generate')?.click();
+    } else {
+      const mapInput = document.getElementById('ai-prompt-input');
+      if (mapInput) mapInput.value = text;
+      toggleAiPopover(false);
+      document.getElementById('btn-ai-generate')?.click();
+    }
+  }
+
+  document.getElementById('ai-popover-generate-btn')?.addEventListener('click', runAiPopoverGenerate);
+  document.getElementById('ai-popover-input')?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      runAiPopoverGenerate();
+    }
+  });
+  document.getElementById('btn-ai-chat-keys')?.addEventListener('click', () => {
     updateAiModeBadge();
+    syncAiKeyForm();
+    switchAiTab('ai-keys');
     els.aiModal.classList.remove('hidden');
+  });
+  document.getElementById('btn-ai-chat-clear')?.addEventListener('click', () => {
+    const board = getActiveBoard();
+    if (!board) return;
+    board.aiChat = [];
+    board.updatedAt = Date.now();
+    saveLocal();
+    renderAiChatMessages();
+    showToast('История чата очищена');
+  });
+  document.getElementById('btn-ai-chat-send')?.addEventListener('click', () => sendAiChatMessage());
+  els.aiChatInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendAiChatMessage();
+    }
+  });
+  document.getElementById('btn-ai-chat-voice')?.addEventListener('click', () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast('Голосовой ввод поддерживается в Chrome, Edge и Android');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'ru-RU';
+    rec.interimResults = true;
+    const btn = document.getElementById('btn-ai-chat-voice');
+    btn?.classList.add('listening');
+    rec.onresult = (ev) => {
+      let txt = '';
+      for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+      if (els.aiChatInput) els.aiChatInput.value = txt.trim();
+    };
+    rec.onend = () => btn?.classList.remove('listening');
+    rec.onerror = () => btn?.classList.remove('listening');
+    try { rec.start(); } catch { btn?.classList.remove('listening'); }
+  });
+  els.aiChatChips?.querySelectorAll('.ai-chip-btn').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const kind = chip.dataset.chip;
+      if (kind === 'plan') {
+        sendAiChatMessage('Предложи пошаговый план по текущей теме без воды');
+      } else if (kind === 'summary') {
+        if (els.aiChatInput) {
+          els.aiChatInput.value = 'Сделай краткий конспект и выдели главное: ';
+          els.aiChatInput.focus();
+        }
+      } else if (kind === 'risks') {
+        sendAiChatMessage('Найди 3–5 главных рисков и слабых мест в текущей схеме');
+      }
+    });
   });
   document.getElementById('btn-settings')?.addEventListener('click', openSettingsModal);
   document.getElementById('btn-open-settings-from-ai')?.addEventListener('click', () => {
-    els.aiModal.classList.add('hidden');
-    openSettingsModal();
+    syncAiKeyForm();
+    switchAiTab('ai-keys');
   });
 
   document.querySelectorAll('[data-close]').forEach((el) => {
@@ -1421,7 +4814,7 @@ function bindEvents() {
     statusEl.classList.remove('hidden');
     try {
       const reply = await callAIForBreakdown(prompt);
-      const count = insertIndentedListAsBranches(reply, state.selectedNodeId);
+      const count = insertIndentedListAsBranches(reply, state.selectedNodeId, null, prompt);
       statusEl.classList.add('hidden');
       els.aiModal.classList.add('hidden');
       showToast(`Добавлено карточек: ${count}`);
@@ -1459,18 +4852,46 @@ function bindEvents() {
     showToast(`Создано веток: ${count}`);
   });
 
+  document.querySelectorAll('.provider-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.aiProvider = btn.dataset.provider || 'gemini';
+      document.querySelectorAll('.provider-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.provider === state.settings.aiProvider);
+      });
+    });
+  });
+
   document.getElementById('btn-save-settings')?.addEventListener('click', () => {
-    state.settings.aiProvider = document.getElementById('setting-ai-provider').value;
     state.settings.aiKey = document.getElementById('setting-ai-key').value.trim();
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-    els.settingsModal.classList.add('hidden');
-    showToast('Настройки сохранены');
+    if (state.supabase && state.user) {
+      scheduleCloudPush();
+    }
+    updateAiModeBadge();
+    switchAiTab('ai-direct');
+    showToast('Ключ AI сохранён');
   });
 }
 
+function switchAiTab(tabName) {
+  document.querySelectorAll('#ai-modal .tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('#ai-modal .tab-pane').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+}
+
+function syncAiKeyForm() {
+  document.querySelectorAll('.provider-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.provider === (state.settings.aiProvider || 'gemini'));
+  });
+  const keyEl = document.getElementById('setting-ai-key');
+  if (keyEl) keyEl.value = state.settings.aiKey || '';
+}
+
 function openSettingsModal() {
-  document.getElementById('setting-ai-provider').value = state.settings.aiProvider;
-  document.getElementById('setting-ai-key').value = state.settings.aiKey;
+  applyTheme();
   els.settingsModal.classList.remove('hidden');
 }
 
@@ -1479,6 +4900,8 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 loadLocal();
+pruneExpiredTrash();
+updateTrashBadge();
 applyTheme();
 bindEvents();
 renderAll();

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mindflow-v6';
-const ASSETS = ['./', './index.html', './styles.css?v=6', './app.js?v=6', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'mindflow-v10';
+const ASSETS = ['./', './index.html', './styles.css?v=10', './app.js?v=10', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
