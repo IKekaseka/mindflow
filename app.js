@@ -782,14 +782,13 @@ function renderNodes(board) {
     card.style.left = `${node.x}px`;
     card.style.top = `${node.y}px`;
     if (node.w) card.style.width = `${node.w}px`;
-    if (node.h) card.style.minHeight = `${node.h}px`;
 
     const kids = childrenMap.get(node.id) || [];
     const doneKids = kids.filter((k) => k.done).length;
     const progressHtml = kids.length ? `<span class="node-progress">${doneKids}/${kids.length}</span>` : '';
     const descCount = kids.length ? countAllDescendants(board, node.id) : 0;
     const collapseBtnHtml = kids.length
-      ? `<button class="node-collapse-btn${node.collapsed ? ' is-collapsed' : ''}" title="${node.collapsed ? 'Развернуть ветку' : 'Свернуть ветку'}">${node.collapsed ? `+${descCount}` : '−'}</button>`
+      ? `<button type="button" class="node-collapse-btn${node.collapsed ? ' is-collapsed' : ''}" title="${node.collapsed ? 'Expand branch' : 'Collapse branch'}">${node.collapsed ? `+${descCount}` : '−'}</button>`
       : '';
     const attachmentsHtml = renderNodeAttachmentsHtml(node);
 
@@ -802,9 +801,9 @@ function renderNodes(board) {
           <div class="node-title">${escapeHtml(node.title || 'Без названия')}</div>
           ${node.note ? `<div class="node-note-preview md-preview">${renderSafeMarkdown(node.note)}</div>` : ''}
         </div>
+        ${progressHtml}
       </div>
       ${attachmentsHtml}
-      ${progressHtml ? `<div class="node-footer">${progressHtml}</div>` : ''}
       <button class="node-btn edit-node" title="Открыть заметку и настройки">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
       </button>
@@ -1830,7 +1829,7 @@ function setupViewportPanZoom() {
   });
 
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node-card') || e.target.closest('.bottom-controls') || e.target.closest('#bottom-dock-wrapper') || e.target.closest('#zoom-controls-pill') || e.target.closest('.zoom-corner-controls') || e.target.closest('#ai-assist-popover') || e.target.closest('.selection-bar') || e.target.closest('.node-ai-bar')) return;
+    if (e.target.closest('.node-card') || e.target.closest('#card-drawer') || e.target.closest('.bottom-controls') || e.target.closest('#bottom-dock-wrapper') || e.target.closest('#zoom-controls-pill') || e.target.closest('.zoom-corner-controls') || e.target.closest('#ai-assist-popover') || e.target.closest('.selection-bar') || e.target.closest('.node-ai-bar')) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {
@@ -1919,6 +1918,7 @@ function setupViewportPanZoom() {
       if (dx < 4 && dy < 4 && !e.shiftKey) {
         state.selectedNodeIds.clear();
         state.selectedNodeId = null;
+        els.cardDrawer?.classList.add('hidden');
         renderNodes(getActiveBoard());
       }
     } else if (mode === 'select') {
@@ -1927,6 +1927,7 @@ function setupViewportPanZoom() {
         if (!e.shiftKey) {
           state.selectedNodeIds.clear();
           state.selectedNodeId = null;
+          els.cardDrawer?.classList.add('hidden');
         }
       } else {
         const box = {
@@ -2236,20 +2237,33 @@ function renderSharedRoomsList() {
     els.sharedAuthHint.classList.toggle('hidden', Boolean(state.user));
   }
   if (!state.user) return;
-  if (!state.sharedRooms.length) {
-    els.sharedRoomsList.innerHTML = '<p class="muted-text" style="padding: 8px 4px;">Пока нет общих комнат. Создайте новую или введите код сверху.</p>';
+  const query = (document.getElementById('boards-search-input')?.value || '').trim().toLowerCase();
+  const filtered = state.sharedRooms.filter((r) => !query || (r.title || '').toLowerCase().includes(query) || (r.roomCode || '').toLowerCase().includes(query));
+  if (!filtered.length) {
+    els.sharedRoomsList.innerHTML = '<p class="text-[11px] text-on-surface-variant px-2.5 py-2">No shared rooms yet. Create one or join by code below.</p>';
     return;
   }
-  for (const r of state.sharedRooms) {
-    const item = document.createElement('div');
-    item.className = 'board-item' + (state.activeMode === 'shared' && r.id === state.activeRoomId ? ' active' : '');
+  for (const r of filtered) {
+    const isActive = state.activeMode === 'shared' && r.id === state.activeRoomId;
     const isOwner = r.ownerId === state.user?.id;
+    const count = (r.nodes || []).length;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = isActive
+      ? 'room-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
+      : 'room-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
     item.innerHTML = `
-      <span>${escapeHtml(r.title)}</span>
-      <div class="room-item-meta">
-        ${isOwner ? '<span title="Вы владелец">👑</span>' : ''}
-        <span class="room-code-tag">${escapeHtml(r.roomCode)}</span>
-        <small style="color:var(--text-muted)">${r.nodes.length}</small>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full ${isActive ? 'bg-emerald-500 animate-pulse' : 'bg-primary'} flex-shrink-0"></span>
+          <span class="truncate font-medium ${isActive ? 'text-primary' : 'text-on-surface'}">${escapeHtml(r.title)}</span>
+        </div>
+        <div class="mt-0.5 flex items-center gap-1.5 text-[11px] ${isActive ? 'text-primary/80' : 'text-on-surface-variant'}">
+          <span class="font-mono">${escapeHtml(r.roomCode)}</span>
+          <span>·</span>
+          <span>${count} ${count === 1 ? 'card' : 'cards'}</span>
+          ${isOwner ? '<span>·</span><span>Owner</span>' : ''}
+        </div>
       </div>
     `;
     item.addEventListener('click', () => {
@@ -3326,8 +3340,20 @@ function toggleVoiceInput({ autoGenerate = false } = {}) {
 // --- View Mode: Canvas <-> Outliner ---
 function setViewMode(mode) {
   state.viewMode = mode === 'list' ? 'list' : 'canvas';
-  document.getElementById('btn-view-canvas')?.classList.toggle('active', state.viewMode === 'canvas');
-  document.getElementById('btn-view-list')?.classList.toggle('active', state.viewMode === 'list');
+  const canvasBtn = document.getElementById('btn-view-canvas');
+  const listBtn = document.getElementById('btn-view-list');
+  const activeCls = ['active', 'bg-surface-container-lowest', 'text-primary', 'shadow-sm'];
+  const idleCls = ['text-on-surface-variant', 'hover:text-on-surface'];
+  if (canvasBtn) {
+    canvasBtn.classList.toggle('active', state.viewMode === 'canvas');
+    activeCls.forEach((c) => canvasBtn.classList.toggle(c, state.viewMode === 'canvas'));
+    idleCls.forEach((c) => canvasBtn.classList.toggle(c, state.viewMode !== 'canvas'));
+  }
+  if (listBtn) {
+    listBtn.classList.toggle('active', state.viewMode === 'list');
+    activeCls.forEach((c) => listBtn.classList.toggle(c, state.viewMode === 'list'));
+    idleCls.forEach((c) => listBtn.classList.toggle(c, state.viewMode !== 'list'));
+  }
   if (state.viewMode === 'list') {
     els.viewport.classList.add('hidden');
     els.outlinerView?.classList.remove('hidden');
@@ -4371,10 +4397,22 @@ function bindEvents() {
 
   document.querySelectorAll('.drawer-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
-      document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.remove('active'));
-      document.querySelectorAll('.drawer-pane').forEach((p) => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById(`drawer-pane-${tab.dataset.drawerTab}`)?.classList.add('active');
+      const activeCls = ['active', 'bg-surface-container-lowest', 'text-primary', 'shadow-sm'];
+      const idleCls = ['text-on-surface-variant', 'hover:text-on-surface'];
+      document.querySelectorAll('.drawer-tab').forEach((t) => {
+        activeCls.forEach((c) => t.classList.remove(c));
+        idleCls.forEach((c) => t.classList.add(c));
+      });
+      activeCls.forEach((c) => tab.classList.add(c));
+      idleCls.forEach((c) => tab.classList.remove(c));
+
+      document.querySelectorAll('.drawer-pane').forEach((p) => {
+        p.classList.remove('active');
+        p.classList.add('hidden');
+      });
+      const targetPane = document.getElementById(`drawer-pane-${tab.dataset.drawerTab}`);
+      targetPane?.classList.add('active');
+      targetPane?.classList.remove('hidden');
     });
   });
 

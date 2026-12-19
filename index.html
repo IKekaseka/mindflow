@@ -109,13 +109,15 @@
       background-size: 24px 24px;
     }
     .canvas-dot-highlight {
-      background-image: radial-gradient(rgba(37, 99, 235, 0.65) 1.25px, transparent 1.25px);
+      background-image: radial-gradient(rgba(37, 99, 235, 0.84) 1.5px, transparent 1.5px);
       background-size: 24px 24px;
-      -webkit-mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
-      mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+      -webkit-mask-image: radial-gradient(circle 200px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.55) 48%, transparent 100%);
+      mask-image: radial-gradient(circle 200px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.55) 48%, transparent 100%);
     }
     html.dark .canvas-dot-highlight {
       background-image: radial-gradient(rgba(96, 165, 250, 0.75) 1.25px, transparent 1.25px);
+      -webkit-mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+      mask-image: radial-gradient(circle 180px at var(--mouse-x, -999px) var(--mouse-y, -999px), rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
     }
     @media (prefers-reduced-motion: reduce) {
       .canvas-dot-highlight { display: none; }
@@ -250,9 +252,16 @@
         <span class="h-4 w-px bg-outline-variant/80"></span>
         <input aria-label="Board title" class="bg-transparent border border-transparent hover:border-outline-variant/70 focus:border-primary focus:bg-surface-container-lowest rounded-lg px-2.5 py-1 text-body-md font-body-md text-on-surface focus:outline-none transition-colors w-[270px] truncate" id="board-title-input" type="text" value="My Tasks" />
         <div id="room-badge-bar" class="hidden flex items-center gap-1.5">
-          <button id="btn-copy-room-code" class="px-2 py-0.5 rounded-md bg-primary/10 text-primary text-xs font-mono" type="button" title="Click to copy room code">🔑 <span id="room-code-text"></span></button>
-          <button id="btn-rotate-room-code" class="hidden text-xs px-1.5 py-0.5 rounded" type="button" title="Rotate room code">🔄</button>
-          <button id="btn-leave-room" class="text-xs px-1.5 py-0.5 rounded" type="button" title="Leave room">🚪</button>
+          <button id="btn-copy-room-code" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 border border-primary/25 text-primary text-xs font-mono hover:bg-primary/15 transition-colors" type="button" title="Click to copy room code">
+            <span class="material-symbols-outlined text-[13px]">key</span>
+            <span id="room-code-text"></span>
+          </button>
+          <button id="btn-rotate-room-code" class="hidden w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button" title="Rotate room code">
+            <span class="material-symbols-outlined text-[15px]">refresh</span>
+          </button>
+          <button id="btn-leave-room" class="w-6 h-6 rounded-md inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-error transition-colors" type="button" title="Leave room">
+            <span class="material-symbols-outlined text-[15px]">logout</span>
+          </button>
         </div>
       </div>
 
@@ -311,7 +320,8 @@
         <button id="btn-open-trash" class="hidden" type="button"><span id="trash-count-badge" class="hidden">0</span></button>
       </div>
       <div id="drawer-pane-shared" class="drawer-pane hidden flex-1 overflow-y-auto p-2.5 space-y-3">
-        <p id="shared-auth-hint" class="text-[11px] text-on-surface-variant px-1">Sign in with Google to create encrypted shared rooms and join by code.</p>
+        <div class="px-2.5 pt-1 pb-1 text-label-sm font-label-sm text-on-surface-variant uppercase tracking-wider">Active Rooms</div>
+        <p id="shared-auth-hint" class="text-[11px] text-on-surface-variant px-2.5">Sign in with Google to create encrypted shared rooms and join by code.</p>
         <div id="shared-rooms-list" class="space-y-1"></div>
         <div class="p-2.5 rounded-xl bg-surface-container-low/70 dark:bg-[#101417]/70 border border-outline-variant/60 space-y-2">
           <div class="flex items-center gap-2">

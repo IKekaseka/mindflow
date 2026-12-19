@@ -91,9 +91,9 @@ html.dark .edge-path {
 /* Cards (Stitch 1-to-1) */
 .node-card {
   position: absolute;
-  width: 250px;
-  min-height: 72px;
-  padding: 12px 14px;
+  width: 290px;
+  min-height: auto;
+  padding: 16px 18px;
   border-radius: 12px;
   background: #ffffff;
   border: 1px solid rgba(194, 198, 214, 0.85);
@@ -134,15 +134,20 @@ html.dark .node-card:hover {
 .node-card[data-color="amber"] { border-color: #f59e0b; }
 .node-card[data-color="rose"] { border-color: #ef4444; }
 
-.node-header {
+.node-main {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
+}
+
+.node-content {
+  flex: 1;
+  min-width: 0;
 }
 
 .node-check {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   margin-top: 2px;
   border-radius: 50%;
   border: 1.8px solid var(--text-muted);
@@ -165,9 +170,9 @@ html.dark .node-card:hover {
 
 .node-title {
   flex: 1;
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--text);
   word-break: break-word;
 }
@@ -179,14 +184,14 @@ html.dark .node-card:hover {
 
 .node-note-preview {
   margin-top: 6px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #334155;
   word-break: break-word;
+}
+
+html.dark .node-note-preview {
+  color: #cbd5e1;
 }
 
 .node-actions {
@@ -242,27 +247,71 @@ html.dark .node-card:hover {
   box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
 }
 
-.node-collapse-btn {
-  position: absolute;
-  right: -12px;
-  bottom: 8px;
-  padding: 1px 6px;
+.node-progress {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
   border-radius: 9999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
   font-size: 11px;
-  cursor: pointer;
+  font-weight: 500;
+  line-height: 1.4;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  margin-left: 6px;
+  margin-top: 1px;
 }
 
-.node-resize-handle {
+/* Xmind / Whimsical collapse button on the outgoing branch line right of '+' */
+.node-collapse-btn {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 10px;
-  height: 10px;
-  cursor: nwse-resize;
+  right: -38px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 9999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   opacity: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  transition: opacity 0.15s, border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+
+.node-card:hover .node-collapse-btn,
+.node-card.selected .node-collapse-btn {
+  opacity: 1;
+}
+
+.node-collapse-btn:hover {
+  border-color: #3b82f6;
+  color: var(--text);
+}
+
+.node-collapse-btn.is-collapsed {
+  opacity: 1;
+  right: -44px;
+  width: auto;
+  min-width: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.55);
+  color: #60a5fa;
+}
+
+html:not(.dark) .node-collapse-btn.is-collapsed {
+  color: #2563eb;
 }
 
 .node-attachments,
