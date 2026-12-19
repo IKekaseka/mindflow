@@ -304,23 +304,33 @@ function saveLocal(skipCloud = false) {
 }
 
 function pushUndo() {
-  state.undoStack.push(JSON.stringify({ boards: state.boards, activeBoardId: state.activeBoardId }));
+  state.undoStack.push(JSON.stringify({
+    boards: state.boards,
+    activeBoardId: state.activeBoardId,
+    sharedRooms: state.sharedRooms,
+    activeRoomId: state.activeRoomId,
+    activeMode: state.activeMode,
+  }));
   if (state.undoStack.length > 30) state.undoStack.shift();
 }
 
 function undo() {
   if (!state.undoStack.length) {
-    showToast('Нечего отменять');
+    showToast('Nothing to undo');
     return;
   }
   const prev = JSON.parse(state.undoStack.pop());
-  state.boards = prev.boards;
-  state.activeBoardId = prev.activeBoardId;
+  if (prev.boards) state.boards = prev.boards;
+  if (prev.activeBoardId) state.activeBoardId = prev.activeBoardId;
+  if (prev.sharedRooms) state.sharedRooms = prev.sharedRooms;
+  if (prev.activeRoomId !== undefined) state.activeRoomId = prev.activeRoomId;
+  if (prev.activeMode) state.activeMode = prev.activeMode;
   state.selectedNodeId = null;
+  state.selectedNodeIds.clear();
   els.cardDrawer.classList.add('hidden');
   saveLocal();
   renderAll();
-  showToast('Действие отменено');
+  showToast('Undone');
 }
 
 function autoLayoutBoard(silent = false) {
@@ -2199,9 +2209,28 @@ function renderBoardsList() {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = isActive
-      ? 'board-item active w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
-      : 'board-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
-    item.innerHTML = `<div class="min-w-0 flex-1"><div class="truncate font-medium ${isActive ? 'text-primary' : 'text-on-surface'}">${escapeHtml(b.title)}</div><div class="mt-0.5 flex items-center gap-1.5 text-[11px] ${isActive ? 'text-primary/80' : 'text-on-surface-variant'}"><span>${doneCnt}/${totalCnt} cards</span></div></div>${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0"></span>' : ''}`;
+      ? 'board-item group active w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
+      : 'board-item group w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
+    item.innerHTML = `<div class="min-w-0 flex-1"><div class="truncate font-medium ${isActive ? 'text-primary' : 'text-on-surface'}">${escapeHtml(b.title)}</div><div class="mt-0.5 flex items-center gap-1.5 text-[11px] ${isActive ? 'text-primary/80' : 'text-on-surface-variant'}"><span>${doneCnt}/${totalCnt} cards</span></div></div><span role="button" tabindex="0" class="board-del-btn w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant hover:bg-error/15 hover:text-error opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex-shrink-0" title="Delete board"><span class="material-symbols-outlined text-[15px]">delete</span></span>${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0"></span>' : ''}`;
+    item.querySelector('.board-del-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!confirm(`Delete board "${b.title}"?`)) return;
+      pushUndo();
+      state.boards = state.boards.filter((x) => x.id !== b.id);
+      if (!state.boards.length) {
+        const fresh = { id: uid(), title: 'My Tasks', nodes: [], updatedAt: Date.now() };
+        state.boards.push(fresh);
+      }
+      if (state.activeBoardId === b.id || !state.boards.some((x) => x.id === state.activeBoardId)) {
+        state.activeBoardId = state.boards[0].id;
+      }
+      state.selectedNodeId = null;
+      state.selectedNodeIds.clear();
+      els.cardDrawer.classList.add('hidden');
+      saveLocal();
+      renderAll();
+      showToast('Board deleted');
+    });
     item.addEventListener('click', () => {
       switchToPersonalBoard(b.id);
       els.boardsDrawer.classList.add('hidden');
@@ -2250,8 +2279,8 @@ function renderSharedRoomsList() {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = isActive
-      ? 'room-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
-      : 'room-item w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
+      ? 'room-item group w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-body-sm font-medium bg-primary/10 text-primary border border-primary/25 transition-colors'
+      : 'room-item group w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-body-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors';
     item.innerHTML = `
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
@@ -2265,7 +2294,14 @@ function renderSharedRoomsList() {
           ${isOwner ? '<span>·</span><span>Owner</span>' : ''}
         </div>
       </div>
+      <span role="button" tabindex="0" class="room-del-btn w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant hover:bg-error/15 hover:text-error opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex-shrink-0" title="${isOwner ? 'Delete room' : 'Leave room'}">
+        <span class="material-symbols-outlined text-[15px]">${isOwner ? 'delete' : 'logout'}</span>
+      </span>
     `;
+    item.querySelector('.room-del-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      leaveOrDeleteRoomById(r.id);
+    });
     item.addEventListener('click', () => {
       switchToSharedRoom(r.id);
       els.boardsDrawer.classList.add('hidden');
@@ -2493,20 +2529,21 @@ async function rotateActiveRoomCode() {
   showToast(`🔒 Новый код: ${newPlainCode} (передайте участникам)`);
 }
 
-async function leaveOrDeleteActiveRoom() {
-  if (state.activeMode !== 'shared' || !state.activeRoomId || !state.supabase || !state.user) return;
-  const room = state.sharedRooms.find((r) => r.id === state.activeRoomId);
+async function leaveOrDeleteRoomById(roomId) {
+  if (!roomId || !state.supabase || !state.user) return;
+  const room = state.sharedRooms.find((r) => r.id === roomId);
   if (!room) return;
   const isOwner = room.ownerId === state.user.id;
   if (isOwner) {
-    if (!confirm(`Удалить общую комнату «${room.title}» для всех участников?`)) return;
+    if (!confirm(`Delete shared room "${room.title}" for all members?`)) return;
     const { error } = await state.supabase.from('mindflow_shared_rooms').delete().eq('id', room.id);
     if (error) {
       showToast(error.message);
       return;
     }
-    showToast('Комната удалена');
+    showToast('Room deleted');
   } else {
+    if (!confirm(`Leave shared room "${room.title}"?`)) return;
     const { error } = await state.supabase
       .from('mindflow_room_members')
       .delete()
@@ -2516,10 +2553,20 @@ async function leaveOrDeleteActiveRoom() {
       showToast(error.message);
       return;
     }
-    showToast('Вы вышли из комнаты');
+    showToast('Left room');
   }
+  const wasActive = state.activeMode === 'shared' && state.activeRoomId === room.id;
   state.sharedRooms = state.sharedRooms.filter((r) => r.id !== room.id);
-  await switchToPersonalBoard(state.activeBoardId);
+  if (wasActive) {
+    await switchToPersonalBoard(state.activeBoardId);
+  } else {
+    renderSharedRoomsList();
+  }
+}
+
+async function leaveOrDeleteActiveRoom() {
+  if (state.activeMode !== 'shared' || !state.activeRoomId) return;
+  await leaveOrDeleteRoomById(state.activeRoomId);
 }
 
 // --- Live Cursors in Shared Rooms ---
@@ -4445,10 +4492,19 @@ function bindEvents() {
   });
 
   // Card details drawer
+  let detailTitleUndoSaved = false;
+  let detailNoteUndoSaved = false;
+  els.detailTitle.addEventListener('focus', () => { detailTitleUndoSaved = false; });
+  els.detailNote.addEventListener('focus', () => { detailNoteUndoSaved = false; });
+
   els.detailTitle.addEventListener('input', () => {
     const board = getActiveBoard();
     const node = board.nodes.find((n) => n.id === state.selectedNodeId);
     if (!node) return;
+    if (!detailTitleUndoSaved) {
+      pushUndo();
+      detailTitleUndoSaved = true;
+    }
     node.title = els.detailTitle.value;
     board.updatedAt = Date.now();
     saveLocal();
@@ -4460,6 +4516,10 @@ function bindEvents() {
     const board = getActiveBoard();
     const node = board.nodes.find((n) => n.id === state.selectedNodeId);
     if (!node) return;
+    if (!detailNoteUndoSaved) {
+      pushUndo();
+      detailNoteUndoSaved = true;
+    }
     node.note = els.detailNote.value;
     board.updatedAt = Date.now();
     saveLocal();
@@ -4472,6 +4532,7 @@ function bindEvents() {
       const board = getActiveBoard();
       const node = board.nodes.find((n) => n.id === state.selectedNodeId);
       if (!node) return;
+      pushUndo();
       node.color = btn.dataset.color;
       board.updatedAt = Date.now();
       saveLocal();
