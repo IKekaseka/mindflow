@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'mindflow_data_v1';
+﻿const STORAGE_KEY = 'mindflow_data_v1';
 const SETTINGS_KEY = 'mindflow_settings_v1';
 const DEFAULT_SB_URL = 'https://pmctgzytlhubltqfnvju.supabase.co';
 const DEFAULT_SB_KEY = 'sb_publishable_5INgJW8rc0LQHFdewKmyMA_w9yq2I9k';
@@ -9,6 +9,10 @@ const state = {
   activeBoardId: null,
   selectedNodeId: null,
   selectedNodeIds: new Set(),
+  selectedLinkId: null,
+  pendingLinkFromId: null,
+  aiChatScope: 'board',
+  newlyCreatedNodeIds: new Set(),
   toolMode: 'pan',
   hideDone: false,
   clipboard: [],
@@ -16,6 +20,7 @@ const state = {
   view: { x: 120, y: 120, scale: 1 },
   settings: {
     theme: 'dark',
+    lang: 'en',
     style: 'stitch',
     aiProvider: 'gemini',
     aiKey: '',
@@ -393,6 +398,379 @@ function autoLayoutBoard(silent = false) {
   if (!silent) showToast('Схема выровнена');
 }
 
+const I18N = {
+  en: {
+    signIn: 'Sign in',
+    signUp: 'Sign up',
+    syncNow: 'Sync now',
+    signOut: 'Sign out',
+    local: 'Local',
+    synced: 'Synced',
+    connecting: 'Connecting...',
+    saving: 'Saving...',
+    boards: 'Boards',
+    searchBoards: 'Search boards...',
+    personal: 'Personal',
+    sharedRooms: 'Shared Rooms',
+    allBoards: 'All Boards',
+    activeRooms: 'Active Rooms',
+    join: 'Join',
+    createRoom: '+ Create Shared Room',
+    sharedHint: 'Sign in with Google to create encrypted shared rooms and join by code.',
+    cardDetails: 'Card Details',
+    title: 'Title',
+    notes: 'Notes',
+    accentTag: 'Accent Tag',
+    attachments: 'Attachments',
+    add: 'Add',
+    duplicate: 'Duplicate',
+    delete: 'Delete',
+    aiAssistant: 'AI Assistant',
+    aiPromptPlaceholder: 'Describe a task or question...',
+    generateMap: 'Generate map',
+    chatWithAi: 'Chat with AI',
+    aiChatTitle: 'AI Chat',
+    aiChatPlaceholder: 'Ask about your board or discuss ideas...',
+    aiChatWelcome: 'Ask anything about your board, cards, or ideas.<br/><br/>I see your entire board and can suggest what to add, update, remove, or improve.',
+    addToMap: '+ Add to board',
+    toNote: 'Save to note',
+    aiThinking: 'AI is thinking...',
+    generate: 'Generate',
+    back: '← Back',
+    skip: 'Skip',
+    buildBranches: 'Build branches',
+    appearance: 'Appearance',
+    language: 'Language',
+    theme: 'Theme',
+    dark: 'Dark',
+    light: 'Light',
+    connectors: 'Connectors',
+    smooth: 'Smooth',
+    elbow: 'Elbow',
+    coloredBranches: 'Colored branches',
+    on: 'On',
+    off: 'Off',
+    export: 'Export',
+    downloadPng: 'Download PNG',
+    downloadMd: 'Download Markdown',
+    accountSync: 'Account & Sync',
+    accountSub: 'Sign in to sync your encrypted boards and tasks across Desktop and Android.',
+    orWithEmail: 'or with email',
+    cards: 'cards',
+    card: 'card',
+    owner: 'Owner',
+    returnToCards: 'Return',
+    ctxEditCard: 'Notes & Color',
+    ctxAttachFile: 'Attach file',
+    ctxAiSteps: 'Break into subtasks (AI)',
+    ctxCheckRisks: 'Discuss in AI Chat',
+    ctxLinkCard: 'Link to card...',
+    ctxCopy: 'Copy',
+    ctxPaste: 'Paste',
+    ctxDelete: 'Delete',
+    ctxInsertFile: 'Attach file here',
+    ctxAddSticky: 'Add sticky note',
+    ctxAiPlan: 'Create plan with AI',
+    ctxSelectAll: 'Select all',
+    ctxShowDone: 'Show completed',
+    ctxHideDone: 'Hide completed',
+    ctxAutoLayout: 'Auto-layout board',
+    ctxCenter: 'Center all cards',
+    toastDoneHidden: 'Completed cards hidden',
+    toastDoneShown: 'Showing all cards',
+    tipAddCard: 'Add Card',
+    tipSelect: 'Select (V)',
+    tipPan: 'Pan (H)',
+    tipUndo: 'Undo (Ctrl+Z)',
+    tipAi: 'AI Assist (K)',
+  },
+  ru: {
+    signIn: 'Войти',
+    signUp: 'Регистрация',
+    syncNow: 'Синхронизировать',
+    signOut: 'Выйти',
+    local: 'Локально',
+    synced: 'Синхронизировано',
+    connecting: 'Подключение...',
+    saving: 'Сохранение...',
+    boards: 'Доски',
+    searchBoards: 'Поиск досок...',
+    personal: 'Личные',
+    sharedRooms: 'Общие комнаты',
+    allBoards: 'Все доски',
+    activeRooms: 'Активные комнаты',
+    join: 'Войти',
+    createRoom: '+ Создать общую комнату',
+    sharedHint: 'Войдите через Google, чтобы создавать общие комнаты и заходить по коду.',
+    cardDetails: 'Детали карточки',
+    title: 'Название',
+    notes: 'Заметки',
+    accentTag: 'Цветовой тег',
+    attachments: 'Вложения',
+    add: 'Добавить',
+    duplicate: 'Дублировать',
+    delete: 'Удалить',
+    aiAssistant: 'ИИ-ассистент',
+    aiPromptPlaceholder: 'Опишите задачу или вопрос...',
+    generateMap: 'Создать карту',
+    chatWithAi: 'Чат с ИИ',
+    aiChatTitle: 'Чат с ИИ',
+    aiChatPlaceholder: 'Обсудите доску или спросите совет...',
+    aiChatWelcome: 'Спросите что угодно по доске, задачам или идеям.<br/><br/>Я вижу всю вашу схему и могу предложить, что добавить, обновить, убрать или улучшить.',
+    addToMap: '+ На доску',
+    toNote: 'В заметку',
+    aiThinking: 'ИИ думает...',
+    generate: 'Создать',
+    back: '← Назад',
+    skip: 'Пропустить',
+    buildBranches: 'Построить ветки',
+    appearance: 'Внешний вид',
+    language: 'Язык',
+    theme: 'Тема',
+    dark: 'Тёмная',
+    light: 'Светлая',
+    connectors: 'Линии связей',
+    smooth: 'Плавные',
+    elbow: 'Угловые',
+    coloredBranches: 'Цветные ветки',
+    on: 'Вкл',
+    off: 'Выкл',
+    export: 'Экспорт',
+    downloadPng: 'Скачать PNG',
+    downloadMd: 'Скачать Markdown',
+    accountSync: 'Аккаунт и синхронизация',
+    accountSub: 'Войдите, чтобы синхронизировать зашифрованные доски между ПК и телефоном.',
+    orWithEmail: 'или по почте',
+    cards: 'карт.',
+    card: 'карт.',
+    owner: 'Владелец',
+    returnToCards: 'Вернуться',
+    ctxEditCard: 'Заметка и цвет',
+    ctxAttachFile: 'Прикрепить файл',
+    ctxAiSteps: 'Разбить на подзадачи (AI)',
+    ctxCheckRisks: 'Обсудить в чате с AI',
+    ctxLinkCard: 'Связать с карточкой...',
+    ctxCopy: 'Копировать',
+    ctxPaste: 'Вставить',
+    ctxDelete: 'Удалить',
+    ctxInsertFile: 'Прикрепить файл сюда',
+    ctxAddSticky: 'Добавить стикер',
+    ctxAiPlan: 'Создать план с AI',
+    ctxSelectAll: 'Выделить все',
+    ctxShowDone: 'Показать выполненные',
+    ctxHideDone: 'Скрыть выполненные',
+    ctxAutoLayout: 'Выровнять схему',
+    ctxCenter: 'К карточкам',
+    toastDoneHidden: 'Выполненные скрыты',
+    toastDoneShown: 'Показаны все карточки',
+    tipAddCard: 'Новая карточка',
+    tipSelect: 'Выделение (V)',
+    tipPan: 'Рука (H)',
+    tipUndo: 'Отмена (Ctrl+Z)',
+    tipAi: 'ИИ-ассистент (K)',
+  },
+};
+
+function getLang() {
+  return state.settings.lang === 'ru' ? 'ru' : 'en';
+}
+
+function t(key) {
+  const dict = I18N[getLang()] || I18N.en;
+  return dict[key] ?? I18N.en[key] ?? key;
+}
+
+const AI_PROVIDER_GUIDES = {
+  gemini: {
+    placeholder: 'AIza...',
+    en: [
+      'Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">Google AI Studio</a> → <b>Create API key</b> (free tier available).',
+      'Copy the key (<code class="text-[10.5px]">AIza...</code>).',
+      'Paste it below and click <b>Save</b>.',
+    ],
+    ru: [
+      'Откройте <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">Google AI Studio</a> → <b>Create API key</b> (есть бесплатный тариф).',
+      'Скопируйте ключ (<code class="text-[10.5px]">AIza...</code>).',
+      'Вставьте его ниже и нажмите <b>Сохранить</b>.',
+    ],
+  },
+  openai: {
+    placeholder: 'sk-...',
+    en: [
+      'Open <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">OpenAI API Keys</a> → <b>Create new secret key</b> (requires API balance).',
+      'Copy the key (<code class="text-[10.5px]">sk-...</code>).',
+      'Paste it below and click <b>Save</b>.',
+    ],
+    ru: [
+      'Откройте <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">OpenAI API Keys</a> → <b>Create new secret key</b> (нужен баланс API).',
+      'Скопируйте ключ (<code class="text-[10.5px]">sk-...</code>).',
+      'Вставьте его ниже и нажмите <b>Сохранить</b>.',
+    ],
+  },
+  deepseek: {
+    placeholder: 'sk-...',
+    en: [
+      'Open <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">DeepSeek Platform</a> → <b>Create new API key</b>.',
+      'Copy the key (<code class="text-[10.5px]">sk-...</code>).',
+      'Paste it below and click <b>Save</b>.',
+    ],
+    ru: [
+      'Откройте <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">DeepSeek Platform</a> → <b>Create new API key</b>.',
+      'Скопируйте ключ (<code class="text-[10.5px]">sk-...</code>).',
+      'Вставьте его ниже и нажмите <b>Сохранить</b>.',
+    ],
+  },
+  groq: {
+    placeholder: 'gsk_...',
+    en: [
+      'Open <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">Groq Console</a> → <b>Create API Key</b> (fast &amp; free tier available).',
+      'Copy the key (<code class="text-[10.5px]">gsk_...</code>).',
+      'Paste it below and click <b>Save</b>.',
+    ],
+    ru: [
+      'Откройте <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">Groq Console</a> → <b>Create API Key</b> (быстрый бесплатный тариф).',
+      'Скопируйте ключ (<code class="text-[10.5px]">gsk_...</code>).',
+      'Вставьте его ниже и нажмите <b>Сохранить</b>.',
+    ],
+  },
+  openrouter: {
+    placeholder: 'sk-or-...',
+    en: [
+      'Open <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">OpenRouter Keys</a> → <b>Create Key</b> (free <code class="text-[10.5px]">:free</code> models supported).',
+      'Copy the key (<code class="text-[10.5px]">sk-or-...</code>).',
+      'Paste it below and click <b>Save</b>.',
+    ],
+    ru: [
+      'Откройте <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">OpenRouter Keys</a> → <b>Create Key</b> (есть бесплатные модели <code class="text-[10.5px]">:free</code>).',
+      'Скопируйте ключ (<code class="text-[10.5px]">sk-or-...</code>).',
+      'Вставьте его ниже и нажмите <b>Сохранить</b>.',
+    ],
+  },
+};
+
+function renderSettingsAiProviderGuide() {
+  const provider = AI_PROVIDER_GUIDES[state.settings.aiProvider] ? state.settings.aiProvider : 'gemini';
+  const guide = AI_PROVIDER_GUIDES[provider];
+  const isRuLang = getLang() === 'ru';
+
+  document.querySelectorAll('.settings-ai-provider-btn').forEach((btn) => {
+    const active = btn.dataset.aiProvider === provider;
+    btn.classList.toggle('bg-primary', active);
+    btn.classList.toggle('text-on-primary', active);
+    btn.classList.toggle('border-primary', active);
+    btn.classList.toggle('bg-surface', !active);
+    btn.classList.toggle('text-on-surface-variant', !active);
+    btn.classList.toggle('border-outline-variant/70', !active);
+  });
+
+  const stepsEl = document.getElementById('lbl-ai-api-steps');
+  if (stepsEl) {
+    const items = isRuLang ? guide.ru : guide.en;
+    stepsEl.innerHTML = items.map((li) => `<li>${li}</li>`).join('');
+  }
+  const keyInput = document.getElementById('ai-api-key-input');
+  if (keyInput) {
+    keyInput.placeholder = guide.placeholder;
+    if (!keyInput.value && state.settings.aiKey) keyInput.value = state.settings.aiKey;
+  }
+}
+
+function applyLanguage() {
+  const lang = getLang();
+  document.documentElement.lang = lang;
+  document.querySelectorAll('.lang-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.langPick === lang);
+  });
+
+  const setText = (sel, val) => {
+    const el = typeof sel === 'string' ? document.querySelector(sel) : sel;
+    if (el) el.textContent = val;
+  };
+  const setPlaceholder = (sel, val) => {
+    const el = document.querySelector(sel);
+    if (el) el.setAttribute('placeholder', val);
+  };
+
+  setText('#settings-title', t('appearance'));
+  setText('#lbl-language', t('language'));
+  setText('#lbl-theme', t('theme'));
+  setText('#btn-theme-dark', t('dark'));
+  setText('#btn-theme-light', t('light'));
+  setText('#lbl-connectors', t('connectors'));
+  setText('#btn-edge-bezier', t('smooth'));
+  setText('#btn-edge-ortho', t('elbow'));
+  setText('#lbl-colored-branches', t('coloredBranches'));
+  setText('#btn-edge-color-on', t('on'));
+  setText('#btn-edge-color-off', t('off'));
+  setText('#lbl-export', t('export'));
+  setText('#btn-export-png', t('downloadPng'));
+  setText('#btn-export-md', t('downloadMd'));
+  const isRuLang = getLang() === 'ru';
+  setText('#lbl-ai-api-key', isRuLang ? 'Свой API-ключ ИИ (необязательно)' : 'AI API Key (optional)');
+  setText('#lbl-ai-api-hint', isRuLang
+    ? 'Встроенный ИИ уже работает. Выберите нейросеть для инструкции:'
+    : 'Built-in AI is active by default. Pick a provider for instructions:');
+  renderSettingsAiProviderGuide();
+  setText('#ai-tab-chat', isRuLang ? 'Чат' : 'Chat');
+  setText('#ai-tab-map', isRuLang ? 'Создать карту' : 'Create map');
+  setPlaceholder('#ai-popover-input', isRuLang ? 'Опишите задачу или вставьте текст для создания веток...' : 'Describe a task or paste text to generate branches...');
+  setText('#ai-popover-gen-label', isRuLang ? 'Создать' : 'Generate');
+  setText('#ai-clarify-skip-btn', isRuLang ? 'Пропустить' : 'Skip');
+  setText('#btn-sel-copy', t('ctxCopy'));
+  setText('#btn-sel-paste', t('ctxPaste'));
+  setText('#btn-sel-delete', t('ctxDelete'));
+  setText('#ai-api-save-btn', isRuLang ? 'Сохранить' : 'Save');
+
+  if (!state.user) setText('#auth-btn-label', t('signIn'));
+  const syncMode = els.syncPill?.classList.contains('synced') ? 'synced' : (els.syncPill?.classList.contains('syncing') ? 'connecting' : 'local');
+  if (els.syncPill) setText(els.syncPill.querySelector('.sync-text'), t(syncMode));
+
+  setText('#boards-drawer .text-title-md', t('boards'));
+  setPlaceholder('#boards-search-input', t('searchBoards'));
+  setText('.drawer-tab[data-drawer-tab="personal"]', t('personal'));
+  setText('.drawer-tab[data-drawer-tab="shared"] span:last-child', t('sharedRooms'));
+  setText('#drawer-pane-personal > div:first-child', t('allBoards'));
+  setText('#drawer-pane-shared > div:first-child', t('activeRooms'));
+  setText('#shared-auth-hint', t('sharedHint'));
+  setText('#btn-join-room', t('join'));
+  setText('#btn-new-shared-room', t('createRoom'));
+
+  setText('#card-drawer h2', t('cardDetails'));
+  setText('label[for="detail-title"]', t('title'));
+  setText('label[for="detail-note"]', t('notes'));
+  setText('#card-drawer .drawer-body > div:nth-child(3) > span', t('accentTag'));
+  setText('#card-drawer .drawer-body > div:nth-child(4) > div:first-child > span', t('attachments'));
+  setText('#btn-detail-attach-file span:last-child', t('add'));
+  setText('#btn-detail-duplicate span:last-child', t('duplicate'));
+  setText('#btn-detail-delete span:last-child', t('delete'));
+
+  setText('#ai-assist-popover .text-label-lg', t('aiAssistant'));
+  setPlaceholder('#ai-popover-input', t('aiPromptPlaceholder'));
+  setText('#ai-assist-popover .ai-chip-btn[data-ai-mode="map"]', t('generateMap'));
+  setText('#ai-assist-popover .ai-chip-btn[data-ai-mode="chat"]', t('chatWithAi'));
+  setText('#ai-popover-gen-label', t('generate'));
+  setText('#ai-chat-title', t('aiChatTitle'));
+  setPlaceholder('#ai-chat-input', t('aiChatPlaceholder'));
+  setText('#ai-clarify-back-btn', t('back'));
+  setText('#ai-clarify-skip-btn', t('skip'));
+  setText('#ai-clarify-build-btn span:last-child', t('buildBranches'));
+
+  setText('#btn-add-root span:last-child', t('tipAddCard'));
+  setText('#mode-select span:last-child', t('tipSelect'));
+  setText('#mode-pan span:last-child', t('tipPan'));
+  setText('#btn-undo span:last-child', t('tipUndo'));
+  setText('#btn-ai span:last-child', t('tipAi'));
+
+  setText('#auth-modal h2', t('accountSync'));
+  setText('#auth-logged-out > p', t('accountSub'));
+  setText('#btn-login', t('signIn'));
+  setText('#btn-signup', t('signUp'));
+  setText('#btn-sync-now', t('syncNow'));
+  setText('#btn-logout', t('signOut'));
+
+  updateOffscreenRadarFlag();
+}
+
 function applyTheme() {
   const isDark = state.settings.theme === 'dark';
   document.documentElement.setAttribute('data-theme', state.settings.theme);
@@ -401,6 +779,7 @@ function applyTheme() {
   if (themeIcon) {
     themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
   }
+  applyLanguage();
   const style = state.settings.style || 'linear';
   document.documentElement.setAttribute('data-style', style);
   const edgeStyle = state.settings.edgeStyle || 'bezier';
@@ -408,6 +787,16 @@ function applyTheme() {
   document.querySelectorAll('.style-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.style === style);
   });
+  document.querySelectorAll('.lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.lang = btn.dataset.langPick || 'en';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyLanguage();
+      renderBoardsList();
+      renderSharedRoomsList();
+    });
+  });
+
   document.querySelectorAll('.theme-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.themePick === state.settings.theme);
   });
@@ -730,13 +1119,96 @@ function renderAll() {
     renderNodes(board);
     renderEdges(board);
   }
+  state.newlyCreatedNodeIds.clear();
   renderBoardsList();
+}
+
+function fitBoardToViewport() {
+  const board = getActiveBoard();
+  const visible = (board?.nodes || []).filter((n) => {
+    const el = els.nodesLayer?.querySelector(`[data-id="${n.id}"]`);
+    return el && el.offsetParent !== null;
+  });
+  const nodes = visible.length ? visible : (board?.nodes || []);
+  if (!nodes.length) {
+    state.view = { x: 80, y: 100, scale: 1 };
+    renderTransform();
+    return;
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    const w = n.w || 290;
+    const h = 140;
+    if (n.x < minX) minX = n.x;
+    if (n.y < minY) minY = n.y;
+    if (n.x + w > maxX) maxX = n.x + w;
+    if (n.y + h > maxY) maxY = n.y + h;
+  }
+  const rect = els.viewport.getBoundingClientRect();
+  const pad = 110;
+  const bw = Math.max(1, maxX - minX);
+  const bh = Math.max(1, maxY - minY);
+  const scale = Math.min(1.05, Math.max(0.35, Math.min((rect.width - pad * 2) / bw, (rect.height - pad * 2) / bh)));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  state.view.scale = scale;
+  state.view.x = Math.round(rect.width / 2 - cx * scale);
+  state.view.y = Math.round(rect.height / 2 - cy * scale);
+  renderTransform();
+}
+
+function updateOffscreenRadarFlag() {
+  const flag = document.getElementById('offscreen-radar-flag');
+  if (!flag || !els.viewport) return;
+  const board = getActiveBoard();
+  const nodes = board?.nodes || [];
+  if (!nodes.length || state.viewMode !== 'canvas') {
+    flag.classList.remove('is-visible');
+    return;
+  }
+  const rect = els.viewport.getBoundingClientRect();
+  const { x: vx, y: vy, scale } = state.view;
+  let anyVisible = false;
+  let sumX = 0;
+  let sumY = 0;
+  for (const n of nodes) {
+    const sx = vx + n.x * scale;
+    const sy = vy + n.y * scale;
+    const sw = (n.w || 290) * scale;
+    const sh = 120 * scale;
+    sumX += sx + sw / 2;
+    sumY += sy + sh / 2;
+    if (sx + sw > 20 && sx < rect.width - 20 && sy + sh > 60 && sy < rect.height - 20) {
+      anyVisible = true;
+    }
+  }
+  if (anyVisible) {
+    flag.classList.remove('is-visible');
+    return;
+  }
+  const cx = sumX / nodes.length;
+  const cy = sumY / nodes.length;
+  const dx = cx - rect.width / 2;
+  const dy = cy - rect.height / 2;
+  const deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 90);
+  const arrow = document.getElementById('offscreen-radar-arrow');
+  const label = document.getElementById('offscreen-radar-text');
+  if (arrow) arrow.style.transform = `rotate(${deg}deg)`;
+  if (label) label.textContent = `${nodes.length} ${nodes.length === 1 ? t('card') : t('cards')} · ${t('returnToCards')}`;
+  flag.classList.add('is-visible');
 }
 
 function renderTransform() {
   const { x, y, scale } = state.view;
   els.world.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  // Compensate subpixel border/ring dropout when zoomed far out (< 85%)
+  const ringW = scale < 0.85 ? Math.min(4.2, 1.35 / scale) : 1;
+  const colorRingW = scale < 0.85 ? Math.min(4.8, 1.6 / scale) : 1;
+  els.world.style.setProperty('--card-ring-w', `${ringW.toFixed(2)}px`);
+  els.world.style.setProperty('--card-color-ring-w', `${colorRingW.toFixed(2)}px`);
+  els.world.classList.toggle('is-zoomed-out', scale < 0.72);
   els.zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  updateOffscreenRadarFlag();
 }
 
 function updateSelectionBar() {
@@ -766,6 +1238,7 @@ function updateNodeAiBar() {
 function renderNodes(board) {
   els.nodesLayer.innerHTML = '';
   const hiddenIds = getHiddenDescendantIds(board);
+  const focusSet = getFocusedBranchNodeIds(board);
   const nextActionIds = state.nextActionMode ? findNextActionNodeIds(board) : null;
   const childrenMap = new Map();
   for (const n of board.nodes) {
@@ -787,6 +1260,15 @@ function renderNodes(board) {
       + (isSelected ? ' selected' : '')
       + (isNextFocus ? ' node-next-focus' : '')
       + (isDimmed ? ' node-dimmed' : '');
+    if (state.pendingLinkFromId === node.id) card.classList.add('is-linking-source');
+    if (state.newlyCreatedNodeIds.has(node.id)) {
+      const enterIdx = [...state.newlyCreatedNodeIds].indexOf(node.id);
+      card.classList.add('is-entering');
+      card.style.setProperty('--enter-delay', `${Math.min(enterIdx, 8) * 45}ms`);
+    }
+    if (focusSet && !focusSet.has(node.id)) {
+      card.classList.add('is-dimmed');
+    }
     card.dataset.id = node.id;
     card.dataset.color = node.color || 'default';
     card.style.left = `${node.x}px`;
@@ -798,11 +1280,82 @@ function renderNodes(board) {
     const progressHtml = kids.length ? `<span class="node-progress">${doneKids}/${kids.length}</span>` : '';
     const descCount = kids.length ? countAllDescendants(board, node.id) : 0;
     const collapseBtnHtml = kids.length
-      ? `<button type="button" class="node-collapse-btn${node.collapsed ? ' is-collapsed' : ''}" title="${node.collapsed ? 'Expand branch' : 'Collapse branch'}">${node.collapsed ? `+${descCount}` : '−'}</button>`
+      ? `<button type="button" class="node-collapse-btn${node.collapsed ? ' is-collapsed' : ''}" title="${node.collapsed ? 'Expand branch' : 'Collapse branch'}">${node.collapsed ? `+${descCount}` : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></svg>'}</button>`
       : '';
+    const isSticky = node.kind === 'sticky';
+    if (isSticky) {
+      card.classList.add('is-sticky');
+      const stickyPh = getLang() === 'ru' ? 'Запишите мысль...' : 'Write a note...';
+      const dotColors = [
+        { k: 'amber', hex: '#f59e0b' },
+        { k: 'indigo', hex: '#3b82f6' },
+        { k: 'emerald', hex: '#10b981' },
+        { k: 'rose', hex: '#f43f5e' },
+      ];
+      card.innerHTML = `
+        <div class="sticky-header">
+          <div class="sticky-colors">
+            ${dotColors.map((c) => `<button type="button" class="sticky-color-dot" data-sticky-color="${c.k}" style="background:${c.hex};" title="${c.k}"></button>`).join('')}
+          </div>
+          <button type="button" class="sticky-del-btn" title="${t('ctxDelete')}"><span class="material-symbols-outlined text-[14px]">close</span></button>
+        </div>
+        <textarea class="sticky-textarea" placeholder="${stickyPh}">${escapeHtml(node.note || '')}</textarea>
+        <div class="node-port port-top" data-port="top" title="Drag to link"></div>
+        <div class="node-port port-bottom" data-port="bottom" title="Drag to link"></div>
+        <div class="node-port port-left" data-port="left" title="Drag to link"></div>
+        <div class="node-resize-handle" title="Изменить размер"></div>
+      `;
+      const ta = card.querySelector('.sticky-textarea');
+      const autoResizeSticky = () => {
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.max(92, ta.scrollHeight)}px`;
+      };
+      ta?.addEventListener('pointerdown', (e) => e.stopPropagation());
+      ta?.addEventListener('click', (e) => e.stopPropagation());
+      ta?.addEventListener('dblclick', (e) => e.stopPropagation());
+      ta?.addEventListener('input', () => {
+        autoResizeSticky();
+        node.note = ta.value;
+        node.title = ta.value.trim().split(/\r?\n/)[0]?.slice(0, 42) || 'Sticky';
+        board.updatedAt = Date.now();
+        saveLocal();
+        renderEdges(board);
+      });
+      requestAnimationFrame(autoResizeSticky);
+      card.querySelectorAll('.sticky-color-dot').forEach((dotBtn) => {
+        dotBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        dotBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          pushUndo();
+          node.color = dotBtn.dataset.stickyColor || 'amber';
+          board.updatedAt = Date.now();
+          saveLocal();
+          renderNodes(board);
+        });
+      });
+      card.querySelector('.sticky-del-btn')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+      card.querySelector('.sticky-del-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteNodeSubtree(node.id);
+      });
+      card.querySelectorAll('.node-port').forEach((portEl) => {
+        portEl.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          startPortDragLink(e, node, portEl.dataset.port, board);
+        });
+      });
+      setupCardDrag(card, node, board);
+      setupCardResize(card, node, board);
+      els.nodesLayer.appendChild(card);
+      continue;
+    }
+
     const attachmentsHtml = renderNodeAttachmentsHtml(node);
+    const coverHtml = renderNodeCoverHtml(node);
 
     card.innerHTML = `
+      ${coverHtml}
       <div class="node-main">
         <button class="node-check" title="Отметить выполненным">
           ${node.done ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
@@ -818,13 +1371,16 @@ function renderNodes(board) {
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
       </button>
       <button class="node-branch-btn add-child" title="Создать связанную карточку">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 2.5V9.5M2.5 6H9.5"/></svg>
       </button>
       ${collapseBtnHtml}
+      <div class="node-port port-top" data-port="top" title="Drag to link"></div>
+      <div class="node-port port-bottom" data-port="bottom" title="Drag to link"></div>
+      <div class="node-port port-left" data-port="left" title="Drag to link"></div>
       <div class="node-resize-handle" title="Изменить размер"></div>
     `;
 
-    card.querySelectorAll('.node-att-img, .node-att-chip, .node-yt-thumb').forEach((el) => {
+    card.querySelectorAll('.node-att-img, .node-att-chip, .node-yt-thumb, .node-link-card').forEach((el) => {
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
     });
     card.querySelectorAll('.node-yt-thumb[data-yt-att-id]').forEach((ytEl) => {
@@ -931,6 +1487,30 @@ function renderNodes(board) {
       openCardDrawer(node.id);
     });
 
+    // Hover ports -> drag to create cross-link
+    card.querySelectorAll('.node-port').forEach((portEl) => {
+      portEl.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        startPortDragLink(e, node, portEl.dataset.port, board);
+      });
+    });
+
+    // Click-to-link completion when "Link to card..." mode is active (capture phase prevents drag/Card Details)
+    card.addEventListener('pointerdown', (e) => {
+      if (state.pendingLinkFromId) {
+        e.preventDefault();
+        e.stopPropagation();
+        const fromId = state.pendingLinkFromId;
+        state.pendingLinkFromId = null;
+        document.body.classList.remove('is-linking');
+        if (fromId !== node.id) {
+          addCrossLink(fromId, node.id);
+        } else {
+          renderNodes(board);
+        }
+      }
+    }, { capture: true });
+
     // Drag & Resize card (mouse + touch)
     setupCardDrag(card, node, board);
     setupCardResize(card, node, board);
@@ -939,8 +1519,39 @@ function renderNodes(board) {
   updateSelectionBar();
 }
 
+function getFocusedBranchNodeIds(board) {
+  if (!board || state.isInteracting || state.selectedNodeIds.size !== 1 || !state.selectedNodeId || (board.nodes || []).length < 4) {
+    return null;
+  }
+  const nodeMap = new Map(board.nodes.map((n) => [n.id, n]));
+  const selNode = nodeMap.get(state.selectedNodeId);
+  if (!selNode || selNode.kind === 'sticky') return null;
+  const set = new Set([state.selectedNodeId]);
+  let cur = selNode;
+  while (cur?.parentId && !set.has(cur.parentId)) {
+    set.add(cur.parentId);
+    cur = nodeMap.get(cur.parentId);
+  }
+  let added = true;
+  while (added) {
+    added = false;
+    for (const n of board.nodes) {
+      if (n.parentId && set.has(n.parentId) && !set.has(n.id)) {
+        set.add(n.id);
+        added = true;
+      }
+    }
+  }
+  for (const l of (board.links || [])) {
+    if (l.from === state.selectedNodeId && l.to) set.add(l.to);
+    if (l.to === state.selectedNodeId && l.from) set.add(l.from);
+  }
+  return set.size > 1 ? set : null;
+}
+
 function renderEdges(board) {
   const hiddenIds = getHiddenDescendantIds(board);
+  const focusSet = getFocusedBranchNodeIds(board);
   const nodeMap = new Map(board.nodes.map((n) => [n.id, n]));
   const paths = [];
   const offset = 5000;
@@ -1044,9 +1655,173 @@ function renderEdges(board) {
       d = `M ${x1 + offset} ${y1 + offset} C ${cx1 + offset} ${cy1 + offset}, ${cx2 + offset} ${cy2 + offset}, ${x2 + offset} ${y2 + offset}`;
     }
     const colorAttr = edgeColor ? ` data-color="${escapeHtml(edgeColor)}"` : '';
-    paths.push(`<path class="edge-path ${node.done ? 'done' : ''}"${colorAttr} d="${d}" />`);
+    const enterIdx = state.newlyCreatedNodeIds.has(node.id) ? [...state.newlyCreatedNodeIds].indexOf(node.id) : -1;
+    const enterAttr = enterIdx >= 0 ? ` pathLength="1" style="--enter-delay:${Math.min(enterIdx, 8) * 45}ms"` : '';
+    const dimCls = (focusSet && (!focusSet.has(node.id) || !focusSet.has(parent.id))) ? ' is-dimmed' : '';
+    paths.push(`<path class="edge-path ${node.done ? 'done' : ''}${enterIdx >= 0 ? ' is-entering' : ''}${dimCls}"${colorAttr}${enterAttr} d="${d}" />`);
   }
-  els.edgesLayer.innerHTML = paths.join('');
+
+  // Render manual cross-links (dotted blue curves with arrow + midpoint delete on select)
+  const crossPaths = [];
+  for (const link of (board.links || [])) {
+    if (!link?.from || !link?.to) continue;
+    if (hiddenIds.has(link.from) || hiddenIds.has(link.to)) continue;
+    const fromNode = nodeMap.get(link.from);
+    const toNode = nodeMap.get(link.to);
+    if (!fromNode || !toNode) continue;
+    if (state.hideDone && (fromNode.done || toNode.done)) continue;
+
+    const fEl = els.nodesLayer.querySelector(`[data-id="${fromNode.id}"]`);
+    const tEl = els.nodesLayer.querySelector(`[data-id="${toNode.id}"]`);
+    const fw = fEl ? fEl.offsetWidth : 230;
+    const fh = fEl ? fEl.offsetHeight : 90;
+    const tw = tEl ? tEl.offsetWidth : 230;
+    const th = tEl ? tEl.offsetHeight : 90;
+    const fcx = fromNode.x + fw / 2;
+    const fcy = fromNode.y + fh / 2;
+    const tcx = toNode.x + tw / 2;
+    const tcy = toNode.y + th / 2;
+    const dx = tcx - fcx;
+    const dy = tcy - fcy;
+
+    let sx, sy, ex, ey, cx1, cy1, cx2, cy2;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      sx = dx >= 0 ? fromNode.x + fw : fromNode.x;
+      sy = fcy;
+      ex = dx >= 0 ? toNode.x : toNode.x + tw;
+      ey = tcy;
+      const curve = Math.max(48, Math.abs(ex - sx) * 0.45);
+      cx1 = sx + (dx >= 0 ? curve : -curve); cy1 = sy;
+      cx2 = ex + (dx >= 0 ? -curve : curve); cy2 = ey;
+    } else {
+      sx = fcx;
+      sy = dy >= 0 ? fromNode.y + fh : fromNode.y;
+      ex = tcx;
+      ey = dy >= 0 ? toNode.y : toNode.y + th;
+      const curve = Math.max(48, Math.abs(ey - sy) * 0.45);
+      cx1 = sx; cy1 = sy + (dy >= 0 ? curve : -curve);
+      cx2 = ex; cy2 = ey + (dy >= 0 ? -curve : curve);
+    }
+
+    const d = `M ${sx + offset} ${sy + offset} C ${cx1 + offset} ${cy1 + offset}, ${cx2 + offset} ${cy2 + offset}, ${ex + offset} ${ey + offset}`;
+    const isSel = state.selectedLinkId === link.id;
+    const marker = isSel ? 'url(#cross-arrow-selected)' : 'url(#cross-arrow)';
+    const linkDimCls = (focusSet && (!focusSet.has(fromNode.id) || !focusSet.has(toNode.id))) ? ' is-dimmed' : '';
+    crossPaths.push(`<path class="cross-edge-path${isSel ? ' is-selected' : ''}${linkDimCls}" data-link-id="${escapeHtml(link.id)}" d="${d}" marker-end="${marker}" />`);
+    crossPaths.push(`<path class="cross-edge-hit" data-link-id="${escapeHtml(link.id)}" d="${d}" />`);
+
+    if (isSel) {
+      const mx = 0.125 * sx + 0.375 * cx1 + 0.375 * cx2 + 0.125 * ex + offset;
+      const my = 0.125 * sy + 0.375 * cy1 + 0.375 * cy2 + 0.125 * ey + offset;
+      crossPaths.push(`<g class="cross-edge-del" data-link-id="${escapeHtml(link.id)}" transform="translate(${mx}, ${my})"><circle r="10" /><path d="M -3.2 -3.2 L 3.2 3.2 M 3.2 -3.2 L -3.2 3.2" /></g>`);
+    }
+  }
+
+  const defs = `<defs>
+    <marker id="cross-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#3b82f6" />
+    </marker>
+    <marker id="cross-arrow-selected" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#60a5fa" />
+    </marker>
+  </defs>`;
+  els.edgesLayer.innerHTML = defs + paths.join('') + crossPaths.join('');
+}
+
+function addCrossLink(fromId, toId) {
+  const board = getActiveBoard();
+  if (!board || !fromId || !toId || fromId === toId) return;
+  if (!Array.isArray(board.links)) board.links = [];
+  const exists = board.links.some((l) => (l.from === fromId && l.to === toId) || (l.from === toId && l.to === fromId));
+  if (exists) {
+    showToast(getLang() === 'ru' ? 'Связь уже существует' : 'Link already exists');
+    return;
+  }
+  pushUndo();
+  const link = { id: uid(), from: fromId, to: toId };
+  board.links.push(link);
+  state.selectedLinkId = null;
+  board.updatedAt = Date.now();
+  saveLocal();
+  renderAll();
+  showToast(getLang() === 'ru' ? 'Связь добавлена' : 'Link created');
+}
+
+function deleteCrossLink(linkId) {
+  const board = getActiveBoard();
+  if (!board || !Array.isArray(board.links)) return;
+  if (!board.links.some((l) => l.id === linkId)) return;
+  pushUndo();
+  board.links = board.links.filter((l) => l.id !== linkId);
+  if (state.selectedLinkId === linkId) state.selectedLinkId = null;
+  board.updatedAt = Date.now();
+  saveLocal();
+  renderAll();
+  showToast(getLang() === 'ru' ? 'Связь удалена' : 'Link removed');
+}
+
+function startClickLinkMode(fromId) {
+  state.pendingLinkFromId = fromId;
+  state.selectedLinkId = null;
+  document.body.classList.add('is-linking');
+  const board = getActiveBoard();
+  if (board) renderNodes(board);
+  showToast(getLang() === 'ru' ? 'Кликните по целевой карточке для связи (Esc — отмена)' : 'Click target card to link (Esc to cancel)');
+}
+
+function startPortDragLink(e, fromNode, portDir, board) {
+  e.preventDefault();
+  document.body.classList.add('is-linking');
+  const offset = 5000;
+  const fEl = els.nodesLayer.querySelector(`[data-id="${fromNode.id}"]`);
+  const fw = fEl ? fEl.offsetWidth : 230;
+  const fh = fEl ? fEl.offsetHeight : 90;
+  let sx = fromNode.x + fw / 2;
+  let sy = fromNode.y + fh / 2;
+  if (portDir === 'left') sx = fromNode.x;
+  else if (portDir === 'right') sx = fromNode.x + fw;
+  else if (portDir === 'top') sy = fromNode.y;
+  else if (portDir === 'bottom') sy = fromNode.y + fh;
+
+  const tempPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  tempPath.id = 'temp-link-path';
+  els.edgesLayer.appendChild(tempPath);
+
+  let hoveredTargetId = null;
+  const updateHover = (clientX, clientY) => {
+    const vpRect = els.viewport.getBoundingClientRect();
+    const cx = (clientX - vpRect.left - state.view.x) / state.view.scale;
+    const cy = (clientY - vpRect.top - state.view.y) / state.view.scale;
+    const curve = Math.max(40, Math.abs(cx - sx) * 0.4);
+    const d = `M ${sx + offset} ${sy + offset} C ${sx + (cx >= sx ? curve : -curve) + offset} ${sy + offset}, ${cx + (cx >= sx ? -curve : curve) + offset} ${cy + offset}, ${cx + offset} ${cy + offset}`;
+    tempPath.setAttribute('d', d);
+
+    const el = document.elementFromPoint(clientX, clientY)?.closest?.('.node-card');
+    const tid = el?.dataset?.id && el.dataset.id !== fromNode.id ? el.dataset.id : null;
+    if (hoveredTargetId && hoveredTargetId !== tid) {
+      els.nodesLayer.querySelector(`[data-id="${hoveredTargetId}"]`)?.classList.remove('link-target-hover');
+    }
+    hoveredTargetId = tid;
+    if (hoveredTargetId) {
+      els.nodesLayer.querySelector(`[data-id="${hoveredTargetId}"]`)?.classList.add('link-target-hover');
+    }
+  };
+
+  updateHover(e.clientX, e.clientY);
+
+  const onMove = (ev) => updateHover(ev.clientX, ev.clientY);
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    document.body.classList.remove('is-linking');
+    if (hoveredTargetId) {
+      els.nodesLayer.querySelector(`[data-id="${hoveredTargetId}"]`)?.classList.remove('link-target-hover');
+      addCrossLink(fromNode.id, hoveredTargetId);
+    }
+    tempPath.remove();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
 }
 
 function escapeHtml(str) {
@@ -1381,6 +2156,123 @@ function isVideoAttachment(att) {
   return /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(att.name || att.url || '');
 }
 
+function detectCoverTheme(text) {
+  const s = ` ${String(text || '').toLowerCase()} `;
+  if (/(?:^|[^а-яёa-z])(vpn|сервер|протокол|vless|xtls|dpi|код|api|сайт|техн|архитект|хостинг|бэкенд|backend|server|code|deploy|dev|infra)/.test(s)) return 'tech';
+  if (/(?:^|[^а-яёa-z])(маркет|реклам|seo|трафик|продвиж|пост|чат|соцсет|аудитор|marketing|traffic|growth|outreach)/.test(s)) return 'marketing';
+  if (/(?:^|[^а-яёa-z])(цен[ауыео]|прайс|оплат|монетиз|продаж|бюджет|подписк|деньг|платеж|тариф|price|money|sales|payment|revenue)/.test(s)) return 'money';
+  if (/(?:^|[^а-яёa-z])(дизайн|ui|ux|макет|прототип|интерфейс|стиль|бренд|цвет|обложк|design|brand|visual|figma)/.test(s)) return 'design';
+  if (/(?:^|[^а-яёa-z])(метрик|kpi|аналит|фидбек|опрос|тест|исследован|отзыв|analytics|feedback|metric|test|research)/.test(s)) return 'analytics';
+  if (/(?:^|[^а-яёa-z])(запуск|старт|релиз|цель|mvp|план|этап|launch|goal|roadmap|release)/.test(s)) return 'launch';
+  if (/(?:^|[^а-яёa-z])(контент|стать|блог|faq|текст|оффер|видео|подкаст|content|copy|offer|article|video)/.test(s)) return 'content';
+  if (/(?:^|[^а-яёa-z])(команд|люд|пользов|сообществ|поддерж|набор|team|user|community|support|people)/.test(s)) return 'team';
+  return 'launch';
+}
+
+const NODE_COVER_THEMES = {
+  tech: {
+    grad: ['#0f172a', '#1e3a8a'],
+    lightGrad: ['#eff6ff', '#dbeafe'],
+    accent: '#60a5fa',
+    labelRu: 'Техника',
+    labelEn: 'Tech',
+    icon: 'terminal',
+    art: '<circle cx="242" cy="24" r="28" fill="currentColor" opacity="0.12"/><path d="M210 42 L232 22 L252 34 L276 14" stroke="currentColor" stroke-width="2" fill="none" opacity="0.55"/><circle cx="232" cy="22" r="3.5" fill="currentColor" opacity="0.8"/><circle cx="252" cy="34" r="3.5" fill="currentColor" opacity="0.8"/><circle cx="276" cy="14" r="3.5" fill="currentColor" opacity="0.8"/>',
+  },
+  marketing: {
+    grad: ['#17153b', '#312e81'],
+    lightGrad: ['#eef2ff', '#e0e7ff'],
+    accent: '#818cf8',
+    labelRu: 'Продвижение',
+    labelEn: 'Growth',
+    icon: 'campaign',
+    art: '<circle cx="248" cy="31" r="30" fill="currentColor" opacity="0.12"/><path d="M218 46 Q240 12 274 20" stroke="currentColor" stroke-width="2" fill="none" opacity="0.5"/><path d="M226 52 Q248 22 278 30" stroke="currentColor" stroke-width="1.6" fill="none" opacity="0.35"/><circle cx="274" cy="20" r="4" fill="currentColor" opacity="0.75"/>',
+  },
+  money: {
+    grad: ['#06281e', '#065f46'],
+    lightGrad: ['#ecfdf5', '#d1fae5'],
+    accent: '#34d399',
+    labelRu: 'Финансы',
+    labelEn: 'Revenue',
+    icon: 'payments',
+    art: '<rect x="216" y="34" width="10" height="18" rx="3" fill="currentColor" opacity="0.35"/><rect x="232" y="24" width="10" height="28" rx="3" fill="currentColor" opacity="0.55"/><rect x="248" y="14" width="10" height="38" rx="3" fill="currentColor" opacity="0.8"/><circle cx="268" cy="18" r="14" fill="currentColor" opacity="0.12"/>',
+  },
+  design: {
+    grad: ['#2e1065', '#4c1d95'],
+    lightGrad: ['#f5f3ff', '#ede9fe'],
+    accent: '#a78bfa',
+    labelRu: 'Дизайн',
+    labelEn: 'Design',
+    icon: 'palette',
+    art: '<rect x="220" y="12" width="38" height="28" rx="6" stroke="currentColor" stroke-width="1.8" fill="currentColor" fill-opacity="0.12" opacity="0.7"/><circle cx="260" cy="40" r="14" fill="currentColor" opacity="0.28"/>',
+  },
+  analytics: {
+    grad: ['#2a1805', '#78350f'],
+    lightGrad: ['#fffbeb', '#fef3c7'],
+    accent: '#fbbf24',
+    labelRu: 'Аналитика',
+    labelEn: 'Insights',
+    icon: 'insights',
+    art: '<circle cx="248" cy="31" r="24" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.28"/><circle cx="248" cy="31" r="13" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.45"/><circle cx="248" cy="31" r="4" fill="currentColor" opacity="0.85"/>',
+  },
+  launch: {
+    grad: ['#0c1e35', '#1d4ed8'],
+    lightGrad: ['#eff6ff', '#dbeafe'],
+    accent: '#38bdf8',
+    labelRu: 'Запуск',
+    labelEn: 'Launch',
+    icon: 'rocket_launch',
+    art: '<ellipse cx="246" cy="32" rx="36" ry="14" transform="rotate(-18 246 32)" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.4"/><circle cx="256" cy="24" r="10" fill="currentColor" opacity="0.22"/><circle cx="222" cy="40" r="3" fill="currentColor" opacity="0.7"/>',
+  },
+  content: {
+    grad: ['#3b0d1e', '#881337'],
+    lightGrad: ['#fff1f2', '#ffe4e6'],
+    accent: '#fb7185',
+    labelRu: 'Контент',
+    labelEn: 'Content',
+    icon: 'edit_note',
+    art: '<rect x="218" y="12" width="52" height="38" rx="6" fill="currentColor" opacity="0.14"/><path d="M226 24h36M226 32h28M226 40h20" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.6"/>',
+  },
+  team: {
+    grad: ['#082f49', '#0f766e'],
+    lightGrad: ['#f0fdfa', '#ccfbf1'],
+    accent: '#2dd4bf',
+    labelRu: 'Люди',
+    labelEn: 'Audience',
+    icon: 'groups',
+    art: '<circle cx="232" cy="28" r="9" fill="currentColor" opacity="0.3"/><circle cx="254" cy="24" r="11" fill="currentColor" opacity="0.45"/><circle cx="268" cy="38" r="7" fill="currentColor" opacity="0.25"/>',
+  },
+};
+
+const NODE_COVER_PHOTOS = {
+  tech: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=600&q=75',
+  marketing: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=600&q=75',
+  money: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=600&q=75',
+  design: 'https://images.unsplash.com/photo-1561070791-2526d30994b5?auto=format&fit=crop&w=600&q=75',
+  analytics: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=600&q=75',
+  launch: 'https://images.unsplash.com/photo-1517976487492-5750f3195933?auto=format&fit=crop&w=600&q=75',
+  content: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=600&q=75',
+  team: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=600&q=75',
+};
+
+function renderNodeCoverHtml(node) {
+  if (!node?.cover) return '';
+  const themeKey = NODE_COVER_THEMES[node.cover] ? node.cover : detectCoverTheme(node.title);
+  const th = NODE_COVER_THEMES[themeKey] || NODE_COVER_THEMES.launch;
+  const isDark = state.settings.theme !== 'light';
+  const [c1, c2] = isDark ? th.grad : th.lightGrad;
+  const lbl = getLang() === 'ru' ? th.labelRu : th.labelEn;
+  const photoUrl = node.coverUrl || NODE_COVER_PHOTOS[themeKey] || '';
+  const photoHtml = photoUrl
+    ? `<img class="node-cover-photo" src="${escapeHtml(photoUrl)}" alt="" loading="lazy" draggable="false" onerror="this.remove()" /><div class="node-cover-scrim"></div>`
+    : '';
+  return `<div class="node-cover" style="background:linear-gradient(135deg,${c1},${c2});color:${th.accent};">
+    <svg viewBox="0 0 290 62" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${th.art}</svg>
+    ${photoHtml}
+    <span class="node-cover-badge"><span class="material-symbols-outlined text-[12px]">${th.icon}</span><span>${lbl}</span></span>
+  </div>`;
+}
+
 function renderNodeAttachmentsHtml(node) {
   const list = node.attachments;
   if (!list || !list.length) return '';
@@ -1396,6 +2288,17 @@ function renderNodeAttachmentsHtml(node) {
       if (ytId) {
         return `<div class="node-yt-thumb" data-yt-att-id="${escapeHtml(att.id)}" title="${escapeHtml(att.name)}"><img src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(att.name)}" loading="lazy" draggable="false" /><span class="node-yt-play"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg></span></div>`;
       }
+      let domain = 'link';
+      try { domain = new URL(att.url).hostname.replace(/^www\./, ''); } catch {}
+      const favUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
+      return `<a class="node-link-card" href="${escapeHtml(att.url)}" target="_blank" rel="noopener" title="${escapeHtml(att.url)}">
+        <img class="node-link-fav" src="${favUrl}" alt="" loading="lazy" onerror="this.style.display='none'" />
+        <span class="node-link-meta">
+          <span class="node-link-title">${escapeHtml(att.name || domain)}</span>
+          <span class="node-link-domain">${escapeHtml(domain)}</span>
+        </span>
+        <span class="material-symbols-outlined text-[14px] opacity-60 flex-shrink-0">open_in_new</span>
+      </a>`;
     }
     const isVideo = isVideoAttachment(att);
     const icon = att.type === 'link' ? '🔗' : (isVideo ? '🎬' : '📄');
@@ -1663,7 +2566,11 @@ function setupCardDrag(card, node, board) {
       saveLocal();
     } else {
       renderNodes(board);
-      if (state.selectedNodeIds.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('button, a, input, textarea, video')) {
+      const chatOpen = els.aiChatDrawer && !els.aiChatDrawer.classList.contains('hidden');
+      if (chatOpen) {
+        state.aiChatScope = 'node';
+        updateAiChatContext();
+      } else if (node.kind !== 'sticky' && state.selectedNodeIds.size === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.target.closest('button, a, input, textarea, video')) {
         openCardDrawer(node.id);
       }
     }
@@ -1770,76 +2677,72 @@ function setupViewportPanZoom() {
         renderNodes(board);
       }
       showContextMenu(e.clientX, e.clientY, [
-        { label: 'Заметка и цвет', onClick: () => openCardDrawer(nodeId) },
         {
-          label: 'Прикрепить файл',
+          label: t('ctxAttachFile'),
           onClick: () => {
             pendingFileTarget = { targetNodeId: nodeId };
             els.detailFileInput?.click();
           },
         },
         {
-          label: 'Создать шаги с AI',
+          label: t('ctxAiSteps'),
+          onClick: () => runAIDeepenNode(nodeId),
+        },
+        {
+          label: t('ctxCheckRisks'),
           onClick: () => {
-            document.getElementById('ai-prompt-input').value = node.title;
-            updateAiModeBadge();
-            els.aiModal.classList.remove('hidden');
+            state.selectedNodeId = nodeId;
+            state.aiChatScope = 'node';
+            openAiChatDrawer();
+            document.getElementById('ai-tab-chat')?.click();
           },
         },
-        {
-          label: 'Check risks (AI)',
-          onClick: () => runAICriticOnNode(nodeId),
-        },
         { type: 'sep' },
-        { label: 'Copy', kbd: 'Ctrl+C', onClick: copySelectedNodes },
-        { label: 'Paste', kbd: 'Ctrl+V', disabled: !state.clipboard.length, onClick: pasteClipboardNodes },
+        { label: t('ctxCopy'), kbd: 'Ctrl+C', onClick: copySelectedNodes },
+        { label: t('ctxPaste'), kbd: 'Ctrl+V', disabled: !state.clipboard.length, onClick: pasteClipboardNodes },
         { type: 'sep' },
-        { label: 'Delete', kbd: 'Del', danger: true, onClick: deleteSelectedNodes },
+        { label: t('ctxDelete'), kbd: 'Del', danger: true, onClick: deleteSelectedNodes },
       ]);
     } else {
-      showContextMenu(e.clientX, e.clientY, [
+      const canvasMenuItems = [
         {
-          label: 'Insert file here',
+          label: t('ctxAddSticky'),
+          onClick: () => addStickyNoteAt(e.clientX, e.clientY),
+        },
+        {
+          label: t('ctxInsertFile'),
           onClick: () => {
             pendingFileTarget = { clientX: e.clientX, clientY: e.clientY };
             els.detailFileInput?.click();
           },
         },
-        { label: 'Paste', kbd: 'Ctrl+V', disabled: !state.clipboard.length, onClick: pasteClipboardNodes },
+      ];
+      if (state.clipboard.length) {
+        canvasMenuItems.push({ label: t('ctxPaste'), kbd: 'Ctrl+V', onClick: pasteClipboardNodes });
+      }
+      canvasMenuItems.push(
         {
-          label: 'Создать план с AI',
-          onClick: () => {
-            updateAiModeBadge();
-            els.aiModal.classList.remove('hidden');
-          },
+          label: t('ctxAiPlan'),
+          onClick: () => toggleAiPopover(true),
         },
         { type: 'sep' },
-        { label: 'Выделить все', kbd: 'Ctrl+A', onClick: selectAllNodes },
+        { label: t('ctxSelectAll'), kbd: 'Ctrl+A', onClick: selectAllNodes },
         {
-          label: state.hideDone ? 'Показать выполненные' : 'Скрыть выполненные',
+          label: state.hideDone ? t('ctxShowDone') : t('ctxHideDone'),
           onClick: () => {
             state.hideDone = !state.hideDone;
             renderAll();
-            showToast(state.hideDone ? 'Выполненные скрыты' : 'Показаны все карточки');
+            showToast(state.hideDone ? t('toastDoneHidden') : t('toastDoneShown'));
           },
         },
-        { label: 'Выровнять схему', onClick: autoLayoutBoard },
-        {
-          label: 'Отцентрировать',
-          onClick: () => {
-            state.view = { x: 80, y: 100, scale: 1 };
-            renderTransform();
-          },
-        },
-        { type: 'sep' },
-        { label: 'Экспорт в PNG', onClick: () => exportBoardToPng(getActiveBoard()) },
-        { label: 'Экспорт в Markdown', onClick: () => exportBoardToMarkdown(getActiveBoard()) },
-      ]);
+        { label: t('ctxAutoLayout'), onClick: autoLayoutBoard },
+      );
+      showContextMenu(e.clientX, e.clientY, canvasMenuItems);
     }
   });
 
   els.viewport.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.node-card') || e.target.closest('#card-drawer') || e.target.closest('.bottom-controls') || e.target.closest('#bottom-dock-wrapper') || e.target.closest('#zoom-controls-pill') || e.target.closest('.zoom-corner-controls') || e.target.closest('#ai-assist-popover') || e.target.closest('.selection-bar') || e.target.closest('.node-ai-bar')) return;
+    if (e.target.closest('.node-card') || e.target.closest('#card-drawer') || e.target.closest('#ai-chat-drawer') || e.target.closest('#offscreen-radar-flag') || e.target.closest('.bottom-controls') || e.target.closest('#bottom-dock-wrapper') || e.target.closest('#zoom-controls-pill') || e.target.closest('.zoom-corner-controls') || e.target.closest('#ai-assist-popover') || e.target.closest('.selection-bar') || e.target.closest('.node-ai-bar')) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointers.size === 2) {
@@ -2020,6 +2923,37 @@ function showContextMenu(clientX, clientY, items) {
 }
 
 // --- Node & Board CRUD ---
+function addStickyNoteAt(clientX, clientY, initialNote = '', color = 'amber') {
+  pushUndo();
+  const board = getActiveBoard();
+  const rect = els.viewport.getBoundingClientRect();
+  const x = Math.round((clientX - rect.left - state.view.x) / state.view.scale - 112);
+  const y = Math.round((clientY - rect.top - state.view.y) / state.view.scale - 76);
+  const node = {
+    id: uid(),
+    parentId: null,
+    kind: 'sticky',
+    title: initialNote ? initialNote.trim().slice(0, 42) : 'Sticky',
+    note: initialNote,
+    done: false,
+    color,
+    x,
+    y,
+  };
+  board.nodes.push(node);
+  board.updatedAt = Date.now();
+  state.selectedNodeId = node.id;
+  state.selectedNodeIds = new Set([node.id]);
+  state.newlyCreatedNodeIds.add(node.id);
+  saveLocal();
+  renderAll();
+  setTimeout(() => {
+    const ta = els.nodesLayer?.querySelector(`[data-id="${node.id}"] .sticky-textarea`);
+    ta?.focus();
+  }, 30);
+  return node;
+}
+
 function addRootNode() {
   const rect = els.viewport.getBoundingClientRect();
   addRootNodeAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -2047,7 +2981,33 @@ function addChildNode(parentId, title = 'Следующий шаг', skipDrawer 
   const parent = board.nodes.find((n) => n.id === parentId);
   if (!parent) return null;
   const siblings = board.nodes.filter((n) => n.parentId === parentId);
-  const yOffset = (siblings.length % 2 === 0 ? 1 : -1) * Math.ceil(siblings.length / 2) * 120 + (siblings.length === 0 ? 0 : 0);
+  const grandParent = parent.parentId ? board.nodes.find((n) => n.id === parent.parentId) : null;
+  let dirX = 330;
+  if (siblings.length) {
+    const avgSibX = siblings.reduce((s, n) => s + (n.x || 0), 0) / siblings.length;
+    dirX = avgSibX < (parent.x || 0) ? -330 : 330;
+  } else if (grandParent && (parent.x || 0) < (grandParent.x || 0)) {
+    dirX = -330;
+  }
+  const targetX = (parent.x || 0) + dirX;
+  const existingH = (n) => {
+    const el = els.nodesLayer?.querySelector(`[data-id="${n.id}"]`);
+    if (el?.offsetHeight) return el.offsetHeight;
+    return Math.max(96, (n.cover ? 74 : 0) + 84 + (n.note?.trim() ? Math.min(120, Math.ceil(n.note.trim().length / 26) * 20) : 0));
+  };
+  const lastSib = siblings[siblings.length - 1];
+  const prevSibH = lastSib ? existingH(lastSib) : 0;
+  let nextY = lastSib ? (lastSib.y + prevSibH + 26) : parent.y;
+
+  const overlapsExisting = (tx, ty) => board.nodes.some((n) => {
+    const nw = n.w || 290;
+    const nh = existingH(n);
+    return !(tx + 290 + 20 < n.x || tx > n.x + nw + 20 || ty + 140 < n.y || ty > n.y + nh + 22);
+  });
+  for (let i = 0; i < 25 && overlapsExisting(targetX, nextY); i++) {
+    nextY += 130;
+  }
+
   const node = {
     id: uid(),
     parentId,
@@ -2055,15 +3015,19 @@ function addChildNode(parentId, title = 'Следующий шаг', skipDrawer 
     note: '',
     done: false,
     color: 'default',
-    x: parent.x + 310,
-    y: parent.y + (siblings.length * 115) - (siblings.length > 0 ? 40 : 0) + (yOffset * 0),
+    x: targetX,
+    y: nextY,
   };
   board.nodes.push(node);
   board.updatedAt = Date.now();
   state.selectedNodeId = node.id;
+  state.newlyCreatedNodeIds.add(node.id);
   saveLocal();
-  renderAll();
-  if (!skipDrawer) openCardDrawer(node.id);
+  if (!skipDrawer) {
+    openCardDrawer(node.id);
+    renderEdges(board);
+    state.newlyCreatedNodeIds.clear();
+  }
   return node;
 }
 
@@ -2086,6 +3050,9 @@ function deleteNodeSubtree(nodeId) {
     addToTrash({ kind: 'nodes', nodes: removedNodes });
   }
   board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
+  if (Array.isArray(board.links)) {
+    board.links = board.links.filter((l) => !toDelete.has(l.from) && !toDelete.has(l.to));
+  }
   board.updatedAt = Date.now();
   for (const id of toDelete) state.selectedNodeIds.delete(id);
   if (toDelete.has(state.selectedNodeId)) {
@@ -2128,6 +3095,9 @@ function deleteSelectedNodes() {
   }
   const count = toDelete.size;
   board.nodes = board.nodes.filter((n) => !toDelete.has(n.id));
+  if (Array.isArray(board.links)) {
+    board.links = board.links.filter((l) => !toDelete.has(l.from) && !toDelete.has(l.to));
+  }
   board.updatedAt = Date.now();
   state.selectedNodeIds.clear();
   state.selectedNodeId = null;
@@ -2718,7 +3688,7 @@ async function callAIForBreakdown(promptText, customSysPrompt = null, opts = {})
   const keys = parseAiKeys(aiKey);
   const youtubeUrl = opts?.youtubeUrl || null;
 
-  const sysPrompt = customSysPrompt || 'Ты практичный эксперт-планировщик. Разбей задачу пользователя на 4–5 конкретных этапов и по 2–3 прикладных подшага. ЗАПРЕЩЕНО писать общие пустые фразы вроде «Изучение документации», «Анализ требований», «Настройка среды», «Подготовка к релизу» без конкретики. Называй реальные инструменты, файлы, метрики и конкретные действия (до 8–10 слов в пункте). Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без вводных слов и нумерации.';
+  const sysPrompt = customSysPrompt || 'Ты практичный эксперт-планировщик и наставник. Разбей задачу пользователя на 4–5 конкретных этапов и по 2–3 прикладных подшага. ЗАПРЕЩЕНО писать общие пустые фразы без конкретики. Для каждого пункта пиши короткий заголовок и после :: практичное объяснение/подсказку в 1–2 предложения (инструменты, шаги, критерий готовности). Формат каждой строки: Заголовок :: Объяснение. Ответь ТОЛЬКО списком с отступами (2 пробела на уровень) без вводных слов и нумерации.';
 
   if (keys.length) {
     let lastError = null;
@@ -2746,37 +3716,22 @@ async function callAIForBreakdown(promptText, customSysPrompt = null, opts = {})
           if (!res.ok) throw new Error(`Ошибка Gemini (${res.status}). Проверьте ключ.`);
           const data = await res.json();
           return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        } else if (aiProvider === 'openai') {
-          const res = await fetch('https://api.openai.com/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${key}`,
-            },
-            body: JSON.stringify({
-              model: 'gpt-4o-mini',
-              messages: [
-                { role: 'system', content: sysPrompt },
-                { role: 'user', content: promptText },
-              ],
-            }),
-          });
-          if (res.status === 429 || res.status === 402) {
-            lastError = new Error(`Лимит на ключе OpenAI (${res.status})`);
-            continue;
-          }
-          if (!res.ok) throw new Error(`Ошибка ChatGPT (${res.status}). Проверьте ключ.`);
-          const data = await res.json();
-          return data.choices?.[0]?.message?.content || '';
         } else {
-          const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          const openaiCompat = {
+            openai: { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', label: 'ChatGPT' },
+            deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', label: 'DeepSeek' },
+            groq: { url: 'https://api.groq.com/openai/v1/chat/completions', model: 'llama-3.3-70b-versatile', label: 'Groq' },
+            openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', model: 'meta-llama/llama-3.3-70b-instruct:free', label: 'OpenRouter' },
+          };
+          const cfg = openaiCompat[aiProvider] || openaiCompat.openrouter;
+          const res = await fetch(cfg.url, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${key}`,
             },
             body: JSON.stringify({
-              model: 'meta-llama/llama-3.3-70b-instruct:free',
+              model: cfg.model,
               messages: [
                 { role: 'system', content: sysPrompt },
                 { role: 'user', content: promptText },
@@ -2784,10 +3739,10 @@ async function callAIForBreakdown(promptText, customSysPrompt = null, opts = {})
             }),
           });
           if (res.status === 429 || res.status === 402) {
-            lastError = new Error(`Лимит на ключе OpenRouter (${res.status})`);
+            lastError = new Error(`Лимит на ключе ${cfg.label} (${res.status})`);
             continue;
           }
-          if (!res.ok) throw new Error(`Ошибка OpenRouter (${res.status}). Проверьте ключ.`);
+          if (!res.ok) throw new Error(`Ошибка ${cfg.label} (${res.status}). Проверьте ключ.`);
           const data = await res.json();
           return data.choices?.[0]?.message?.content || '';
         }
@@ -2814,6 +3769,86 @@ async function callAIForBreakdown(promptText, customSysPrompt = null, opts = {})
 
 const AUTO_BRANCH_COLORS = ['indigo', 'emerald', 'amber', 'violet', 'rose'];
 
+function findFreeCanvasSpot(board, desiredX, desiredY, blockW = 620, blockH = 380) {
+  const existing = board.nodes || [];
+  const overlaps = (tx, ty) => existing.some((n) => {
+    const nw = n.w || 290;
+    const nh = 130;
+    return !(tx + blockW < n.x - 40 || tx > n.x + nw + 40 || ty + blockH < n.y - 30 || ty > n.y + nh + 30);
+  });
+  if (!overlaps(desiredX, desiredY)) return { x: desiredX, y: desiredY };
+  let maxBottom = desiredY;
+  for (const n of existing) maxBottom = Math.max(maxBottom, (n.y || 0) + 180);
+  return { x: desiredX, y: Math.round(maxBottom + 60) };
+}
+
+function layoutNewSubtreeOnly(board, rootId, createdIds) {
+  renderNodes(board);
+  const childrenMap = new Map();
+  for (const n of board.nodes) {
+    if (createdIds.has(n.id) && n.parentId) {
+      if (!childrenMap.has(n.parentId)) childrenMap.set(n.parentId, []);
+      childrenMap.get(n.parentId).push(n);
+    }
+  }
+  const STEP_X = 350;
+  const GAP_Y = 28;
+  const nodeMap = new Map(board.nodes.map((n) => [n.id, n]));
+  const getActualH = (id) => {
+    const el = els.nodesLayer?.querySelector(`[data-id="${id}"]`);
+    if (el?.offsetHeight) return el.offsetHeight;
+    const n = nodeMap.get(id);
+    if (!n) return 116;
+    const titleLines = Math.max(1, Math.ceil((n.title || '').length / 22));
+    const noteLen = (n.note || '').trim().length;
+    const noteLines = noteLen ? Math.ceil(noteLen / 24) : 0;
+    const coverH = n.cover ? 74 : 0;
+    return 66 + coverH + titleLines * 22 + (noteLines ? noteLines * 20 + 12 : 0);
+  };
+  const existingOther = board.nodes.filter((n) => !createdIds.has(n.id) && n.id !== rootId);
+  const root = board.nodes.find((n) => n.id === rootId);
+  if (!root) return;
+
+  function calcHeight(id) {
+    const kids = childrenMap.get(id) || [];
+    const selfSlot = getActualH(id) + GAP_Y;
+    if (!kids.length) return selfSlot;
+    return Math.max(selfSlot, kids.reduce((sum, k) => sum + calcHeight(k.id), 0));
+  }
+
+  function placeChildren(parentNode, centerY) {
+    const kids = childrenMap.get(parentNode.id) || [];
+    if (!kids.length) return;
+    const totalH = kids.reduce((sum, k) => sum + calcHeight(k.id), 0);
+    let cursorY = centerY - totalH / 2;
+    for (const k of kids) {
+      const kh = calcHeight(k.id);
+      const selfH = getActualH(k.id);
+      k.x = Math.round((parentNode.x || 0) + STEP_X);
+      k.y = Math.round(cursorY + kh / 2 - selfH / 2);
+      cursorY += kh;
+      placeChildren(k, k.y + selfH / 2);
+    }
+  }
+
+  const rootH = getActualH(root.id);
+  placeChildren(root, (root.y || 0) + rootH / 2);
+
+  // If any newly placed child overlaps an existing card, shift the whole new subtree cleanly downward
+  const newNodes = board.nodes.filter((n) => createdIds.has(n.id));
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const hitsExisting = newNodes.some((nn) => existingOther.some((en) => {
+      const nw = nn.w || 290;
+      const ew = en.w || 290;
+      const nh = getActualH(nn.id);
+      const eh = getActualH(en.id);
+      return !(nn.x + nw + 24 < en.x || nn.x > en.x + ew + 24 || nn.y + nh + 20 < en.y || nn.y > en.y + eh + 20);
+    }));
+    if (!hitsExisting) break;
+    for (const nn of newNodes) nn.y += 140;
+  }
+}
+
 function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor = null, topicTitle = null) {
   const board = getActiveBoard();
   const lines = rawText.split(/\r?\n/).map((l) => l.replace(/\t/g, '  ')).filter((l) => l.trim().length > 0);
@@ -2830,6 +3865,9 @@ function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor
       parentNode.color = 'indigo';
     } else {
       const rect = els.viewport.getBoundingClientRect();
+      const desiredX = Math.round((rect.width / 2 - state.view.x) / state.view.scale - 220);
+      const desiredY = Math.round((rect.height / 2 - state.view.y) / state.view.scale - 40);
+      const spot = findFreeCanvasSpot(board, desiredX, desiredY);
       parentNode = {
         id: uid(),
         parentId: null,
@@ -2837,8 +3875,8 @@ function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor
         note: '',
         done: false,
         color: 'indigo',
-        x: Math.round((rect.width / 2 - state.view.x) / state.view.scale - 220),
-        y: Math.round((rect.height / 2 - state.view.y) / state.view.scale - 40),
+        x: spot.x,
+        y: spot.y,
       };
       board.nodes.push(parentNode);
     }
@@ -2849,13 +3887,17 @@ function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor
     const match = line.match(/^(\s*)(?:[-*•]|\d+[.)]|\[[ xX]?\])?\s*(.+)$/);
     if (!match) continue;
     const indent = match[1].length;
-    const title = match[2].trim();
-    if (title) parsed.push({ indent, title });
+    const rawItem = match[2].trim();
+    const parts = rawItem.split('::');
+    const title = (parts[0] || '').trim();
+    const note = parts.slice(1).join('::').trim();
+    if (title) parsed.push({ indent, title, note });
   }
   if (!parsed.length) return 0;
 
   const minIndent = Math.min(...parsed.map((p) => p.indent));
   const stack = [{ indent: -1, id: parentNode.id, color: parentNode.color || 'indigo' }];
+  const createdIds = new Set();
   let created = 0;
   let topColorIdx = 0;
 
@@ -2875,15 +3917,20 @@ function insertIndentedListAsBranches(rawText, anchorNodeId = null, defaultColor
     }
     const createdNode = addChildNode(curParent.id, item.title, true);
     if (createdNode) {
+      if (item.note) createdNode.note = item.note;
+      if (item.indent === minIndent) {
+        createdNode.cover = detectCoverTheme(`${item.title} ${item.note || ''}`);
+      }
       createdNode.color = branchColor;
+      createdIds.add(createdNode.id);
       stack.push({ indent: item.indent, id: createdNode.id, color: branchColor });
       created++;
     }
   }
+  layoutNewSubtreeOnly(board, parentNode.id, createdIds);
   board.updatedAt = Date.now();
   saveLocal();
   renderAll();
-  autoLayoutBoard(true);
   return created;
 }
 
@@ -2895,13 +3942,33 @@ function updateAiChatContext() {
   const board = getActiveBoard();
   if (!board) return;
   const node = state.selectedNodeId ? board.nodes.find((n) => n.id === state.selectedNodeId) : null;
+  if (!node && state.aiChatScope === 'node') state.aiChatScope = 'board';
+
+  const isRu = getLang() === 'ru';
+  const boardLabel = isRu ? 'Вся доска' : 'Whole board';
+  const isBoard = state.aiChatScope !== 'node' || !node;
+
+  const pillCls = (active) => active
+    ? 'px-2 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/35 font-semibold text-[11px] transition-colors cursor-pointer'
+    : 'px-2 py-0.5 rounded-md bg-transparent text-on-surface-variant hover:text-on-surface border border-transparent text-[11px] transition-colors cursor-pointer';
+
+  let html = `<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">`;
+  html += `<button type="button" data-chat-scope="board" class="${pillCls(isBoard)}">${boardLabel} (${board.nodes.length})</button>`;
   if (node) {
     const yt = getNodeYouTubeUrl(node);
-    const shortTitle = (node.title || 'Карточка').slice(0, 34);
-    els.aiChatContext.textContent = `Карточка: «${shortTitle}»${yt ? ' · YouTube' : ''}`;
-  } else {
-    els.aiChatContext.textContent = `Доска: «${(board.title || 'Mindflow').slice(0, 38)}» (${board.nodes.length} карт.)`;
+    const shortTitle = escapeHtml((node.title || 'Card').slice(0, 28));
+    const branchLabel = isRu ? 'Ветка' : 'Branch';
+    html += `<button type="button" data-chat-scope="node" class="${pillCls(!isBoard)} truncate max-w-[210px]">${branchLabel}: «${shortTitle}»${yt ? ' · YT' : ''}</button>`;
   }
+  html += `</div>`;
+  els.aiChatContext.innerHTML = html;
+  els.aiChatContext.querySelectorAll('[data-chat-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.aiChatScope = btn.dataset.chatScope || 'board';
+      updateAiChatContext();
+      els.aiChatInput?.focus();
+    });
+  });
 }
 
 function openAiChatDrawer() {
@@ -2914,17 +3981,165 @@ function openAiChatDrawer() {
 }
 
 function parseChatOptions(raw) {
-  const parts = String(raw || '').split(/\n?\s*---OPTIONS---\s*\n?/i);
-  const text = (parts[0] || '').trim();
-  const optsRaw = (parts[1] || '').trim();
-  const options = optsRaw
-    ? optsRaw
+  const text = String(raw || '');
+  const markerRe = /\n?\s*---(OPTIONS|ACTIONS|QUESTIONS)---\s*\n?/gi;
+  const matches = [];
+  let m;
+  while ((m = markerRe.exec(text)) !== null) {
+    matches.push({ key: m[1].toUpperCase(), start: m.index, end: m.index + m[0].length });
+  }
+
+  const body = (matches.length ? text.slice(0, matches[0].start) : text).trim();
+  let options = [];
+  let actions = [];
+  let questions = [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : text.length;
+    const chunk = text.slice(cur.end, nextStart).trim();
+    if (cur.key === 'OPTIONS') {
+      options = chunk
         .split(/\r?\n/)
         .map((l) => l.replace(/^(?:[-*•]|\d+[.)])\s*/, '').trim())
         .filter((l) => l.length > 0 && l.length <= 80)
-        .slice(0, 3)
-    : [];
-  return { text, options };
+        .slice(0, 4);
+    } else if (cur.key === 'ACTIONS') {
+      const rawJson = chunk.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+      const arrMatch = rawJson.match(/\[[\s\S]*\]/);
+      if (arrMatch) {
+        try {
+          const parsed = JSON.parse(arrMatch[0]);
+          if (Array.isArray(parsed)) actions = parsed.slice(0, 8);
+        } catch {}
+      }
+    } else if (cur.key === 'QUESTIONS') {
+      const rawJson = chunk.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+      const arrMatch = rawJson.match(/\[[\s\S]*\]/);
+      if (arrMatch) {
+        try {
+          const parsed = JSON.parse(arrMatch[0]);
+          if (Array.isArray(parsed)) {
+            questions = parsed
+              .filter((q) => q && (q.question || q.q) && Array.isArray(q.options) && q.options.length)
+              .slice(0, 5)
+              .map((q) => ({
+                question: String(q.question || q.q).trim(),
+                options: q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 5),
+              }));
+          }
+        } catch {}
+      }
+    }
+  }
+
+  return { text: body, options, actions, questions };
+}
+
+function applyAiProposedActions(actions) {
+  const board = getActiveBoard();
+  if (!board || !Array.isArray(actions) || !actions.length) return 0;
+  pushUndo();
+  let applied = 0;
+  const findByTitle = (title) => {
+    const q = String(title || '').trim().toLowerCase();
+    if (!q) return null;
+    return board.nodes.find((n) => (n.title || '').trim().toLowerCase() === q)
+      || board.nodes.find((n) => (n.title || '').trim().toLowerCase().includes(q));
+  };
+
+  const getNodeDepth = (nid) => {
+    let d = 0;
+    let cur = board.nodes.find((x) => x.id === nid);
+    const seen = new Set();
+    while (cur?.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      d++;
+      cur = board.nodes.find((x) => x.id === cur.parentId);
+    }
+    return d;
+  };
+
+  for (const act of actions) {
+    const type = String(act?.type || '').toLowerCase();
+    if (type === 'add' && act.title) {
+      let parent = act.parentTitle ? findByTitle(act.parentTitle) : null;
+      if (parent && getNodeDepth(parent.id) >= 3 && parent.parentId) {
+        parent = board.nodes.find((x) => x.id === parent.parentId) || parent;
+      }
+      if (parent) {
+        const created = addChildNode(parent.id, act.title.trim(), true);
+        if (created) {
+          if (act.note) created.note = String(act.note);
+          if (act.cover && !parent.parentId) {
+            created.cover = NODE_COVER_THEMES[act.cover] ? act.cover : detectCoverTheme(`${act.title} ${act.note || ''}`);
+          }
+          applied++;
+        }
+      } else {
+        const rect = els.viewport.getBoundingClientRect();
+        const spot = findFreeCanvasSpot(
+          board,
+          Math.round((rect.width / 2 - state.view.x) / state.view.scale - 140),
+          Math.round((rect.height / 2 - state.view.y) / state.view.scale - 40),
+        );
+        const isStickyAct = act.kind === 'sticky';
+        const newRoot = {
+          id: uid(),
+          parentId: null,
+          kind: isStickyAct ? 'sticky' : undefined,
+          title: act.title.trim(),
+          note: act.note ? String(act.note) : '',
+          done: false,
+          color: isStickyAct ? (act.color || 'amber') : 'indigo',
+          cover: (!isStickyAct && act.cover) ? (NODE_COVER_THEMES[act.cover] ? act.cover : detectCoverTheme(`${act.title} ${act.note || ''}`)) : undefined,
+          x: spot.x,
+          y: spot.y,
+        };
+        board.nodes.push(newRoot);
+        state.newlyCreatedNodeIds.add(newRoot.id);
+        applied++;
+      }
+    } else if (type === 'update') {
+      const target = findByTitle(act.targetTitle || act.title);
+      if (target) {
+        if (act.title && act.targetTitle) target.title = String(act.title).trim();
+        if (act.note !== undefined) target.note = String(act.note);
+        if (typeof act.done === 'boolean') target.done = act.done;
+        applied++;
+      }
+    } else if (type === 'move') {
+      const target = findByTitle(act.targetTitle);
+      const newParent = act.parentTitle ? findByTitle(act.parentTitle) : null;
+      if (target && newParent && target.id !== newParent.id) {
+        target.parentId = newParent.id;
+        applied++;
+      }
+    } else if (type === 'link') {
+      const fromNode = findByTitle(act.fromTitle || act.title);
+      const toNode = findByTitle(act.toTitle || act.targetTitle || act.parentTitle);
+      if (fromNode && toNode && fromNode.id !== toNode.id) {
+        if (!Array.isArray(board.links)) board.links = [];
+        const exists = board.links.some((l) => (l.from === fromNode.id && l.to === toNode.id) || (l.from === toNode.id && l.to === fromNode.id));
+        if (!exists) {
+          board.links.push({ id: uid(), from: fromNode.id, to: toNode.id });
+          applied++;
+        }
+      }
+    } else if (type === 'delete') {
+      const target = findByTitle(act.targetTitle || act.title);
+      if (target) {
+        board.nodes = board.nodes.filter((n) => n.id !== target.id && n.parentId !== target.id);
+        applied++;
+      }
+    }
+  }
+  if (applied) {
+    board.updatedAt = Date.now();
+    saveLocal();
+    renderAll();
+  }
+  return applied;
 }
 
 function addChatReplyToMap(replyText) {
@@ -2952,12 +4167,22 @@ function renderAiChatMessages() {
 
   els.aiChatMessages.innerHTML = '';
   if (!msgs.length && !aiChatPending) {
-    els.aiChatMessages.innerHTML = `
-      <div class="ai-chat-welcome">
-        Спросите что угодно по доске, выбранной карточке или прикреплённому YouTube-видео.<br/><br/>
-        Обсуждайте свободно — на холст ничего не добавится, пока вы сами не нажмёте <strong>«+ На карту»</strong>.
-      </div>
-    `;
+    const isRuEmpty = getLang() === 'ru';
+    const starters = isRuEmpty
+      ? [
+          { label: 'Найти пробелы в плане', prompt: 'Посмотри на всю мою доску и найди слабые места или недостающие шаги.' },
+          { label: 'План на неделю', prompt: 'Составь конкретный план действий на эту неделю по текущим карточкам.' },
+          { label: 'Связать похожие идеи', prompt: 'Какие карточки на доске логично связать между собой или упорядочить? Предложи связи через ---ACTIONS---.' },
+        ]
+      : [
+          { label: 'Find gaps in plan', prompt: 'Review my whole board and point out weak spots or missing steps.' },
+          { label: '1-week action plan', prompt: 'Create a practical 1-week action plan based on my current cards.' },
+          { label: 'Connect related ideas', prompt: 'Which cards on this board should be cross-linked or organized? Propose links via ---ACTIONS---.' },
+        ];
+    els.aiChatMessages.innerHTML = `<div class="ai-chat-welcome">${t('aiChatWelcome')}</div><div class="ai-chat-starters">${starters.map((s) => `<button type="button" class="ai-starter-btn" data-starter-prompt="${escapeHtml(s.prompt)}">${escapeHtml(s.label)}</button>`).join('')}</div>`;
+    els.aiChatMessages.querySelectorAll('.ai-starter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => sendAiChatMessage(btn.dataset.starterPrompt || btn.textContent));
+    });
     return;
   }
 
@@ -2965,27 +4190,126 @@ function renderAiChatMessages() {
     const wrap = document.createElement('div');
     wrap.className = `ai-msg ${msg.role === 'user' ? 'user' : 'assistant'}`;
 
+    if (msg.silentLabel) {
+      wrap.className = 'ai-msg system-note';
+      const note = document.createElement('div');
+      note.className = 'text-[11px] text-on-surface-variant opacity-80 px-1 py-0.5';
+      note.textContent = msg.silentLabel;
+      wrap.appendChild(note);
+      els.aiChatMessages.appendChild(wrap);
+      return;
+    }
+
     const bubble = document.createElement('div');
     bubble.className = 'ai-msg-bubble md-preview';
-    bubble.innerHTML = msg.role === 'user' ? escapeHtml(msg.text) : renderSafeMarkdown(msg.text);
+    if (msg.streaming) {
+      bubble.dataset.streamingId = msg.id;
+      bubble.innerHTML = renderSafeMarkdown(msg.shownText || '');
+    } else {
+      bubble.innerHTML = msg.role === 'user' ? escapeHtml(msg.text) : renderSafeMarkdown(msg.text);
+    }
     wrap.appendChild(bubble);
 
-    if (msg.role === 'assistant') {
-      const actions = document.createElement('div');
-      actions.className = 'ai-msg-actions';
+    if (msg.role === 'assistant' && !msg.streaming) {
+      const isRu = getLang() === 'ru';
+      const isLatest = idx === msgs.length - 1 && !aiChatPending;
+      const hasActions = Array.isArray(msg.actions) && msg.actions.length > 0 && (isLatest || msg.actionsApplied);
+      if (hasActions) {
+        const card = document.createElement('div');
+        card.className = 'ai-actions-card';
+        const header = document.createElement('div');
+        header.className = 'ai-actions-card-title';
+        header.textContent = isRu ? 'Предложенные изменения' : 'Proposed board changes';
+        card.appendChild(header);
 
-      const toMapBtn = document.createElement('button');
-      toMapBtn.className = 'ai-msg-action-btn';
-      toMapBtn.type = 'button';
-      toMapBtn.textContent = '+ На карту';
-      toMapBtn.addEventListener('click', () => addChatReplyToMap(msg.text));
-      actions.appendChild(toMapBtn);
+        const checks = [];
+        msg.actions.forEach((act) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'ai-action-check-row is-checked text-left';
+          const stateObj = { checked: true, act };
+          checks.push(stateObj);
 
-      if (state.selectedNodeId) {
+          const box = document.createElement('span');
+          box.className = 'ai-action-box';
+          box.innerHTML = '<span class="material-symbols-outlined">check</span>';
+
+          const txt = document.createElement('span');
+          const type = String(act.type || 'add').toLowerCase();
+          if (type === 'add') {
+            txt.textContent = isRu
+              ? `Добавить «${act.title}»${act.parentTitle ? ` → ${act.parentTitle}` : ''}`
+              : `Add "${act.title}"${act.parentTitle ? ` → ${act.parentTitle}` : ''}`;
+          } else if (type === 'move') {
+            txt.textContent = isRu
+              ? `Перенести «${act.targetTitle}» → ${act.parentTitle}`
+              : `Move "${act.targetTitle}" → ${act.parentTitle}`;
+          } else if (type === 'link') {
+            txt.textContent = isRu
+              ? `Связать «${act.fromTitle || act.title}» ↔ «${act.toTitle || act.targetTitle}»`
+              : `Link "${act.fromTitle || act.title}" ↔ "${act.toTitle || act.targetTitle}"`;
+          } else if (type === 'delete') {
+            txt.textContent = isRu ? `Удалить «${act.targetTitle || act.title}»` : `Delete "${act.targetTitle || act.title}"`;
+          } else {
+            txt.textContent = isRu ? `Обновить «${act.targetTitle || act.title}»` : `Update "${act.targetTitle || act.title}"`;
+          }
+          row.appendChild(box);
+          row.appendChild(txt);
+          row.addEventListener('click', () => {
+            if (msg.actionsApplied) return;
+            stateObj.checked = !stateObj.checked;
+            row.classList.toggle('is-checked', stateObj.checked);
+          });
+          card.appendChild(row);
+        });
+
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'ai-apply-actions-btn';
+        applyBtn.disabled = Boolean(msg.actionsApplied);
+        applyBtn.textContent = msg.actionsApplied
+          ? (isRu ? 'Применено ✓' : 'Applied ✓')
+          : (isRu ? 'Применить выбранные' : 'Apply selected');
+        applyBtn.addEventListener('click', () => {
+          const picked = checks.filter((c) => c.checked).map((c) => c.act);
+          if (!picked.length) return;
+          const cnt = applyAiProposedActions(picked);
+          msg.actionsApplied = true;
+          saveLocal();
+          renderAiChatMessages();
+          showToast(isRu ? `Применено изменений: ${cnt}` : `Applied ${cnt} changes`);
+          if (cnt > 0) {
+            const describeAct = (a) => {
+              const tp = String(a?.type || 'add').toLowerCase();
+              const nm = a?.targetTitle || a?.title || '';
+              if (tp === 'delete') return isRu ? `Удалена «${nm}»` : `Deleted "${nm}"`;
+              if (tp === 'move') return isRu ? `Перенесена «${nm}»` : `Moved "${nm}"`;
+              if (tp === 'link') return isRu ? `Связаны «${a?.fromTitle || nm}» ↔ «${a?.toTitle || a?.targetTitle || ''}»` : `Linked "${a?.fromTitle || nm}" ↔ "${a?.toTitle || a?.targetTitle || ''}"`;
+              if (tp === 'update') return isRu ? `Обновлена «${nm}»` : `Updated "${nm}"`;
+              return isRu ? `Добавлена «${nm}»` : `Added "${nm}"`;
+            };
+            const summary = picked.map(describeAct).filter(Boolean).slice(0, 4).join(', ');
+            const followUp = isRu
+              ? `[Системное событие: пользователь применил изменения на доске: ${summary}. НЕ предлагай сразу добавлять ещё карточки (без ---ACTIONS---), если тебя об этом прямо не просили. Помоги выполнить уже добавленный шаг по сути (дай готовый текст/совет/цифры) или задай 1 уточняющий вопрос через ---QUESTIONS---.]`
+              : `[System event: user applied board changes: ${summary}. Do NOT immediately propose adding more cards (skip ---ACTIONS---) unless asked. Instead, help execute the current step with concrete advice/drafts or ask 1 clarifying question via ---QUESTIONS---.]`;
+            const silentLabel = isRu ? `Применено: ${summary} ✓` : `Applied: ${summary} ✓`;
+            sendAiChatMessage(followUp, { silentLabel });
+          }
+        });
+        card.appendChild(applyBtn);
+        wrap.appendChild(card);
+      }
+
+      const hasQuestions = Array.isArray(msg.questions) && msg.questions.length > 0;
+      const hasOptions = Array.isArray(msg.options) && msg.options.length > 0;
+      if (!hasActions && !hasQuestions && !(isLatest && hasOptions) && state.selectedNodeId) {
+        const actions = document.createElement('div');
+        actions.className = 'ai-msg-actions';
+
         const toNoteBtn = document.createElement('button');
         toNoteBtn.className = 'ai-msg-action-btn';
         toNoteBtn.type = 'button';
-        toNoteBtn.textContent = 'В заметку';
+        toNoteBtn.textContent = t('toNote');
         toNoteBtn.addEventListener('click', () => {
           const curBoard = getActiveBoard();
           const target = curBoard?.nodes.find((n) => n.id === state.selectedNodeId);
@@ -2995,17 +4319,184 @@ function renderAiChatMessages() {
           curBoard.updatedAt = Date.now();
           saveLocal();
           renderAll();
-          showToast('Добавлено в заметку карточки');
+          showToast(getLang() === 'ru' ? 'Добавлено в заметку карточки' : 'Saved to card note');
         });
         actions.appendChild(toNoteBtn);
+        wrap.appendChild(actions);
       }
-      wrap.appendChild(actions);
 
-      const isLatest = idx === msgs.length - 1 && !aiChatPending;
-      if (isLatest && Array.isArray(msg.options) && msg.options.length) {
+      if (isLatest && hasQuestions && !hasActions && !msg.questionsSubmitted && !msg.questionsDismissed) {
+        if (typeof msg._wizardStep !== 'number' || msg._wizardStep < 0 || msg._wizardStep >= msg.questions.length) {
+          msg._wizardStep = 0;
+        }
+        if (!msg._wizardAnswers || typeof msg._wizardAnswers !== 'object') {
+          msg._wizardAnswers = {};
+        }
+
+        const total = msg.questions.length;
+        const step = msg._wizardStep;
+        const curQ = msg.questions[step];
+
+        const wiz = document.createElement('div');
+        wiz.className = 'ai-wizard-card';
+
+        const head = document.createElement('div');
+        head.className = 'ai-wizard-head';
+        const stepLabel = document.createElement('span');
+        stepLabel.className = 'ai-wizard-step-label';
+        stepLabel.textContent = isRu ? `Вопрос ${step + 1} из ${total}` : `Question ${step + 1} of ${total}`;
+        head.appendChild(stepLabel);
+
+        const dots = document.createElement('div');
+        dots.className = 'ai-wizard-dots';
+        for (let d = 0; d < total; d++) {
+          const dot = document.createElement('span');
+          dot.className = `ai-wizard-dot${d === step ? ' is-active' : d < step ? ' is-done' : ''}`;
+          dots.appendChild(dot);
+        }
+        head.appendChild(dots);
+        wiz.appendChild(head);
+
+        const qTitle = document.createElement('div');
+        qTitle.className = 'ai-wizard-q';
+        qTitle.textContent = curQ.question;
+        wiz.appendChild(qTitle);
+
+        const optsBox = document.createElement('div');
+        optsBox.className = 'ai-wizard-opts';
+        const currentAns = msg._wizardAnswers[step] || '';
+
+        curQ.options.forEach((optRaw, optIdx) => {
+          const isRec = /\((?:recommended|рекомендуется)\)/i.test(optRaw);
+          const optClean = optRaw.replace(/\s*\((?:recommended|рекомендуется)\)/gi, '').trim();
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `ai-wizard-opt${currentAns === optClean ? ' is-selected' : ''}`;
+          btn.innerHTML = `
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="ai-wizard-num">${optIdx + 1}</span>
+              <span class="break-words">${escapeHtml(optClean)}</span>
+            </span>
+            ${isRec ? `<span class="ai-wizard-rec">${isRu ? 'Рекомендуется' : 'Recommended'}</span>` : ''}
+          `;
+          btn.addEventListener('click', () => {
+            msg._wizardAnswers[step] = optClean;
+            renderAiChatMessages();
+          });
+          optsBox.appendChild(btn);
+        });
+
+        const isPresetMatch = curQ.options.some(
+          (o) => o.replace(/\s*\((?:recommended|рекомендуется)\)/gi, '').trim() === currentAns
+        );
+        const otherInput = document.createElement('input');
+        otherInput.type = 'text';
+        otherInput.className = 'ai-wizard-other';
+        otherInput.placeholder = isRu ? 'Свой вариант...' : 'Other (type your answer)...';
+        otherInput.value = !isPresetMatch ? currentAns : '';
+        otherInput.addEventListener('input', () => {
+          const v = otherInput.value.trim();
+          if (v) {
+            msg._wizardAnswers[step] = v;
+            optsBox.querySelectorAll('.ai-wizard-opt').forEach((el) => el.classList.remove('is-selected'));
+          } else if (!isPresetMatch) {
+            delete msg._wizardAnswers[step];
+          }
+        });
+        otherInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            nextBtn.click();
+          }
+        });
+        optsBox.appendChild(otherInput);
+        wiz.appendChild(optsBox);
+
+        const foot = document.createElement('div');
+        foot.className = 'ai-wizard-foot';
+
+        const leftGroup = document.createElement('div');
+        leftGroup.className = 'flex items-center gap-1';
+        if (step > 0) {
+          const backBtn = document.createElement('button');
+          backBtn.type = 'button';
+          backBtn.className = 'ai-wizard-btn-ghost';
+          backBtn.textContent = isRu ? '← Назад' : '← Back';
+          backBtn.addEventListener('click', () => {
+            msg._wizardStep = Math.max(0, step - 1);
+            renderAiChatMessages();
+          });
+          leftGroup.appendChild(backBtn);
+        }
+        foot.appendChild(leftGroup);
+
+        const rightGroup = document.createElement('div');
+        rightGroup.className = 'flex items-center gap-1.5';
+
+        const submitWizard = () => {
+          msg.questionsSubmitted = true;
+          const lines = msg.questions
+            .map((qItem, qIdx) => {
+              const ans = (msg._wizardAnswers[qIdx] || '').trim();
+              return ans ? `${qItem.question}: ${ans}` : null;
+            })
+            .filter(Boolean);
+          const payload = lines.length
+            ? lines.join('\n')
+            : (isRu ? 'Предложи оптимальный вариант сам.' : 'Go ahead with the best approach.');
+          sendAiChatMessage(payload);
+        };
+
+        const skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'ai-wizard-btn-ghost';
+        skipBtn.textContent = isRu ? 'Пропустить' : 'Skip';
+        skipBtn.addEventListener('click', () => {
+          delete msg._wizardAnswers[step];
+          if (step + 1 < total) {
+            msg._wizardStep = step + 1;
+            renderAiChatMessages();
+            return;
+          }
+          const hasAnyAnswer = Object.values(msg._wizardAnswers || {}).some((v) => String(v || '').trim().length > 0);
+          if (hasAnyAnswer) {
+            submitWizard();
+          } else {
+            msg.questionsDismissed = true;
+            saveLocal();
+            renderAiChatMessages();
+          }
+        });
+        rightGroup.appendChild(skipBtn);
+
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'ai-wizard-btn-next';
+        const isLastStep = step + 1 >= total;
+        nextBtn.textContent = isLastStep
+          ? (isRu ? 'Готово ✓' : 'Submit ✓')
+          : (isRu ? 'Далее →' : 'Next →');
+        nextBtn.addEventListener('click', () => {
+          if (!isLastStep) {
+            msg._wizardStep = step + 1;
+            renderAiChatMessages();
+          } else {
+            submitWizard();
+          }
+        });
+        rightGroup.appendChild(nextBtn);
+        foot.appendChild(rightGroup);
+        wiz.appendChild(foot);
+        wrap.appendChild(wiz);
+      } else if (hasQuestions && !hasActions && msg.questionsSubmitted) {
+        const donePill = document.createElement('div');
+        donePill.className = 'text-[11px] text-on-surface-variant opacity-75 px-1';
+        donePill.textContent = isRu ? 'Ответы отправлены ✓' : 'Answers submitted ✓';
+        wrap.appendChild(donePill);
+      } else if (isLatest && !hasActions && Array.isArray(msg.options) && msg.options.length) {
         const sugBox = document.createElement('div');
         sugBox.className = 'ai-msg-suggestions';
-        for (const opt of msg.options) {
+        for (const opt of msg.options.slice(0, 4)) {
           const optBtn = document.createElement('button');
           optBtn.className = 'ai-suggest-btn';
           optBtn.type = 'button';
@@ -3023,14 +4514,14 @@ function renderAiChatMessages() {
   if (aiChatPending) {
     const typing = document.createElement('div');
     typing.className = 'ai-msg assistant';
-    typing.innerHTML = '<div class="ai-msg-bubble" style="color:var(--text-muted);">AI думает...</div>';
+    typing.innerHTML = `<div class="ai-msg-bubble" style="color:var(--text-muted);">${t('aiThinking')}</div>`;
     els.aiChatMessages.appendChild(typing);
   }
 
   els.aiChatMessages.scrollTop = els.aiChatMessages.scrollHeight;
 }
 
-async function sendAiChatMessage(overrideText = null) {
+async function sendAiChatMessage(overrideText = null, opts = {}) {
   if (aiChatPending) return;
   const board = getActiveBoard();
   if (!board) return;
@@ -3044,12 +4535,16 @@ async function sendAiChatMessage(overrideText = null) {
 
   const urlMatch = rawText.match(/https?:\/\/\S+/);
   const msgYtId = urlMatch ? extractYouTubeId(urlMatch[0]) : null;
-  const selectedNode = state.selectedNodeId ? board.nodes.find((n) => n.id === state.selectedNodeId) : null;
+  const selectedNode = (state.aiChatScope === 'node' && state.selectedNodeId)
+    ? board.nodes.find((n) => n.id === state.selectedNodeId)
+    : null;
   const youtubeUrl = msgYtId
     ? `https://www.youtube.com/watch?v=${msgYtId}`
     : getNodeYouTubeUrl(selectedNode);
 
-  board.aiChat.push({ id: uid(), role: 'user', text: rawText, ts: Date.now() });
+  const userEntry = { id: uid(), role: 'user', text: rawText, ts: Date.now() };
+  if (opts?.silentLabel) userEntry.silentLabel = opts.silentLabel;
+  board.aiChat.push(userEntry);
   if (board.aiChat.length > 20) board.aiChat = board.aiChat.slice(-20);
   board.updatedAt = Date.now();
   saveLocal();
@@ -3057,30 +4552,112 @@ async function sendAiChatMessage(overrideText = null) {
   aiChatPending = true;
   renderAiChatMessages();
 
+  const nodeMap = new Map(board.nodes.map((n) => [n.id, n.title || 'Untitled']));
+  const fullBoardSummary = board.nodes
+    .slice(0, 60)
+    .map((n) => {
+      const p = n.kind === 'sticky' ? ' (sticky note)' : (n.parentId ? ` (parent: ${nodeMap.get(n.parentId) || '?'})` : ' (root)');
+      const st = n.done ? ' [done]' : '';
+      const nt = n.note ? ` — Описание: ${n.note.trim().slice(0, 320)}` : '';
+      return `- ${n.title || 'Untitled'}${p}${st}${nt}`;
+    })
+    .join('\n');
+  const crossLinksText = (board.links || []).length
+    ? `\nManual cross-links:\n${board.links.slice(0, 30).map((l) => `- ${nodeMap.get(l.from) || '?'} -> ${nodeMap.get(l.to) || '?'}`).join('\n')}`
+    : '';
   const boardOutline = selectedNode
-    ? buildNodeContextForAI(board, selectedNode.id)
-    : `Доска: «${board.title || 'Mindflow'}»\nКарточки: ${board.nodes.slice(0, 25).map((n) => n.title).join(', ')}`;
+    ? `${buildNodeContextForAI(board, selectedNode.id)}\n\nFull board "${board.title || 'Mindflow'}":\n${fullBoardSummary}${crossLinksText}`
+    : `Board: "${board.title || 'Mindflow'}"\nAll cards (${board.nodes.length}):\n${fullBoardSummary}${crossLinksText}`;
   const historyText = board.aiChat
     .slice(-12, -1)
-    .map((m) => `${m.role === 'user' ? 'Пользователь' : 'AI'}: ${m.text}`)
+    .map((m) => `${m.role === 'user' ? 'User' : 'AI'}: ${m.text}`)
     .join('\n');
 
-  const fullPrompt = `${boardOutline}\n${historyText ? `\nИстория диалога:\n${historyText}\n` : ''}\nЗапрос пользователя: ${rawText}`;
-  const chatSysPrompt = 'Ты умный, лаконичный AI-ассистент внутри майндкарты Mindflow. Отвечай конкретно и без воды на русском языке (используй короткие списки, **жирный** текст, при необходимости блоки кода). В самом конце ответа ОБЯЗАТЕЛЬНО добавь разделитель на отдельной строке:\n---OPTIONS---\nи напиши 2–3 коротких логичных следующих шага/вопроса (каждый с новой строки, до 6 слов), которые пользователь может выбрать в 1 клик.';
+  const focusDirective = selectedNode
+    ? `CURRENT FOCUS BRANCH: "${selectedNode.title || 'Untitled'}". Focus STRICTLY on THIS selected card/branch and its children, ignoring unrelated earlier topics in chat history unless the user asks about them.`
+    : `CURRENT SCOPE: Whole board "${board.title || 'Mindflow'}". Answer about the whole board or any general topic the user brings up.`;
+
+  const fullPrompt = `${boardOutline}\n${historyText ? `\nChat history:\n${historyText}\n` : ''}\n${focusDirective}\nUser message: ${rawText}`;
+  const langRule = getLang() === 'ru' ? 'Отвечай на русском языке.' : 'Reply in English.';
+  const chatSysPrompt = `You are a genuinely smart, practical AI partner inside the Mindflow mind-map app. ${langRule} Keep replies concise (2–4 short sentences, never trail off).
+- You see every card's FULL description ("Описание"), hierarchy, and cross-links above. ALWAYS read and use those card descriptions in your reasoning—reference specific details from them, spot gaps, and never give generic advice when details exist.
+- Note: adding cards to the board means they are planned items, NOT completed yet.
+- Keep the map compact and practical (max 2–3 levels deep; NEVER chain cards 4+ levels horizontally and NEVER invent enterprise bloat for small projects). Do NOT emit ---ACTIONS--- on every turn—if the board already has relevant cards, help execute them with real advice/drafts and use ---QUESTIONS--- instead.
+- Whenever you propose concrete board edits (adding, updating, moving, linking, or deleting cards), propose only what is genuinely needed (1–5 cards), and ALWAYS include a practical 1–2 sentence explanation/how-to inside "note" for new or updated cards. Use {"type":"link","fromTitle":"...","toTitle":"..."} SPARINGLY (at most 1–2 per reply, only between DIFFERENT branches, never to a child's own parent).
+- NEVER include both ---ACTIONS--- and ---QUESTIONS--- in the same reply: output EITHER ---ACTIONS--- OR ---QUESTIONS--- (not both). Put "cover" (tech|marketing|money|design|analytics|launch|content|team) ONLY on top-level 1st-level branch cards, never on subtasks:\n---ACTIONS---\n[{"type":"add","title":"...","parentTitle":"...","note":"Short practical explanation or how-to","cover":"marketing"},{"type":"link","fromTitle":"...","toTitle":"..."},{"type":"update","targetTitle":"...","note":"Enriched explanation to save in card"},{"type":"move","targetTitle":"...","parentTitle":"..."},{"type":"delete","targetTitle":"..."}]
+- CRITICAL RULE: EVERY reply MUST end with AT LEAST ONE of ---ACTIONS---, ---QUESTIONS---, or ---OPTIONS---. NEVER return plain text alone, and NEVER say "Давай добавим..." / "Let's add..." without actually outputting the ---ACTIONS--- JSON block right below it.
+- Whenever your reply asks the user ANY question or invites them to choose (and you did not emit ---ACTIONS---), you MUST ALWAYS include a ---QUESTIONS--- block with 1–3 questions and 2–4 concrete options each so the user gets clickable choices instead of an empty question:\n---QUESTIONS---\n[{"question":"...","options":["... (Recommended)","...","..."]}]\nDo NOT write numbered questions or option lists in plain text when using ---QUESTIONS---.
+- Only if you neither ask a question nor emit ---ACTIONS---, end with:\n---OPTIONS---\nand 2–3 short clickable follow-ups (max 6 words each, one per line).`;
 
   try {
-    const rawReply = await callAIForBreakdown(fullPrompt, chatSysPrompt, { youtubeUrl });
-    const parsed = parseChatOptions(rawReply);
-    board.aiChat.push({
+    let rawReply = await callAIForBreakdown(fullPrompt, chatSysPrompt, { youtubeUrl });
+    let parsed = parseChatOptions(rawReply);
+    let fullText = parsed.text || rawReply.trim();
+    const looksTruncated = (txt, p) => {
+      if (p.actions.length || p.questions.length || p.options.length) return false;
+      if (txt.length < 12) return true;
+      return !/[.!?…»"')]$/.test(txt);
+    };
+    if (looksTruncated(fullText, parsed) || (!parsed.actions.length && !parsed.questions.length && !parsed.options.length)) {
+      const retryPrompt = `${fullPrompt}\n[System reminder: your previous reply was missing the required ---ACTIONS--- or ---QUESTIONS--- JSON block (or was cut off). Output a complete reply ending with ---ACTIONS--- JSON or ---QUESTIONS--- JSON.]`;
+      rawReply = await callAIForBreakdown(retryPrompt, chatSysPrompt, { youtubeUrl });
+      parsed = parseChatOptions(rawReply);
+      fullText = parsed.text || rawReply.trim();
+    }
+    if (fullText.length < 12 && !parsed.actions.length && !parsed.questions.length) {
+      throw new Error(getLang() === 'ru'
+        ? 'ИИ вернул неполный ответ. Нажмите отправить ещё раз.'
+        : 'AI returned an incomplete reply. Please try sending again.');
+    }
+    if (!parsed.actions.length && !parsed.questions.length && !parsed.options.length) {
+      const isRuChat = getLang() === 'ru';
+      parsed.questions = [{
+        question: isRuChat ? 'Что делаем дальше?' : 'What should we do next?',
+        options: isRuChat
+          ? ['Добавить это на доску (Рекомендуется)', 'Разобрать подробнее', 'Предложи другой вариант']
+          : ['Add this to board (Recommended)', 'Explore in more detail', 'Suggest another approach'],
+      }];
+    }
+    const msgObj = {
       id: uid(),
       role: 'assistant',
-      text: parsed.text || rawReply.trim(),
+      text: fullText,
+      shownText: '',
+      streaming: true,
+      actions: parsed.actions,
+      questions: parsed.questions,
       options: parsed.options,
       ts: Date.now(),
-    });
+    };
+    board.aiChat.push(msgObj);
     if (board.aiChat.length > 20) board.aiChat = board.aiChat.slice(-20);
+    aiChatPending = false;
+    renderAiChatMessages();
+
+    // Smooth visual typewriter streaming
+    await new Promise((resolve) => {
+      let pos = 0;
+      const step = Math.max(3, Math.ceil(fullText.length / 85));
+      const timer = setInterval(() => {
+        pos = Math.min(fullText.length, pos + step);
+        msgObj.shownText = fullText.slice(0, pos);
+        const liveBubble = els.aiChatMessages?.querySelector(`[data-streaming-id="${msgObj.id}"]`);
+        if (liveBubble) {
+          liveBubble.innerHTML = renderSafeMarkdown(msgObj.shownText);
+          els.aiChatMessages.scrollTop = els.aiChatMessages.scrollHeight;
+        }
+        if (pos >= fullText.length) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 16);
+    });
+
+    delete msgObj.streaming;
+    delete msgObj.shownText;
     board.updatedAt = Date.now();
     saveLocal();
+    renderAiChatMessages();
   } catch (err) {
     board.aiChat.push({
       id: uid(),
@@ -3109,11 +4686,14 @@ function buildNodeContextForAI(board, nodeId) {
   const target = nodeMap.get(nodeId);
   const existingKids = board.nodes
     .filter((n) => n.parentId === nodeId)
-    .map((n) => n.title || 'Без названия');
+    .map((n) => {
+      const nt = n.note && n.note.trim() ? ` (${n.note.trim().slice(0, 180)})` : '';
+      return `${n.title || 'Без названия'}${nt}`;
+    });
 
   const lines = [`Доска: «${board.title || 'Mindflow'}»`, `Путь к карточке: ${chain.join(' → ')}`];
   if (target?.note && target.note.trim()) {
-    lines.push(`Текущая заметка: ${target.note.trim().slice(0, 300)}`);
+    lines.push(`Полное описание карточки: ${target.note.trim().slice(0, 1200)}`);
   }
   if (existingKids.length) {
     lines.push(`Уже существующие ветки (не дублируй их): ${existingKids.join(', ')}`);
@@ -3157,6 +4737,7 @@ async function runAIDeepenNode(nodeId) {
     pushUndo();
     node.collapsed = false;
     let created = 0;
+    const createdIds = new Set();
     for (const rawLine of lines) {
       const cleaned = rawLine.replace(/^(?:[-*•]|\d+[.)])\s*/, '');
       const parts = cleaned.split('::');
@@ -3166,8 +4747,13 @@ async function runAIDeepenNode(nodeId) {
       const child = addChildNode(nodeId, title, true);
       if (child) {
         if (note) child.note = note;
+        createdIds.add(child.id);
         created++;
       }
+    }
+    if (createdIds.size) {
+      layoutNewSubtreeOnly(board, nodeId, createdIds);
+      createdIds.forEach((id) => state.newlyCreatedNodeIds.add(id));
     }
     board.updatedAt = Date.now();
     saveLocal();
@@ -4189,6 +5775,27 @@ function bindEvents() {
     showToast(state.hideDone ? 'Выполненные скрыты' : 'Показаны все карточки');
   });
 
+  els.edgesLayer?.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('.cross-edge-del, .cross-edge-hit')) {
+      e.stopPropagation();
+    }
+  });
+  els.edgesLayer?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest?.('.cross-edge-del');
+    if (delBtn?.dataset?.linkId) {
+      e.stopPropagation();
+      deleteCrossLink(delBtn.dataset.linkId);
+      return;
+    }
+    const hit = e.target.closest?.('.cross-edge-hit');
+    if (hit?.dataset?.linkId) {
+      e.stopPropagation();
+      state.selectedLinkId = hit.dataset.linkId;
+      const b = getActiveBoard();
+      if (b) renderEdges(b);
+    }
+  });
+
   document.getElementById('btn-sel-copy')?.addEventListener('click', copySelectedNodes);
   document.getElementById('btn-sel-paste')?.addEventListener('click', pasteClipboardNodes);
   document.getElementById('btn-sel-delete')?.addEventListener('click', deleteSelectedNodes);
@@ -4208,6 +5815,11 @@ function bindEvents() {
   });
 
   document.addEventListener('pointerdown', (e) => {
+    if (state.selectedLinkId && !e.target.closest?.('.cross-edge-del, .cross-edge-hit')) {
+      state.selectedLinkId = null;
+      const b = getActiveBoard();
+      if (b) renderEdges(b);
+    }
     if (!e.target.closest('#context-menu')) hideContextMenu();
   });
 
@@ -4225,12 +5837,16 @@ function bindEvents() {
       e.preventDefault();
       selectAllNodes();
     } else if (ctrl && code === 'KeyC') {
-      if (state.selectedNodeIds.size) {
+      const hasTextSel = (window.getSelection?.()?.toString() || '').length > 0;
+      if (!hasTextSel && state.selectedNodeIds.size) {
         e.preventDefault();
         copySelectedNodes();
       }
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (state.selectedNodeIds.size) {
+      if (state.selectedLinkId) {
+        e.preventDefault();
+        deleteCrossLink(state.selectedLinkId);
+      } else if (state.selectedNodeIds.size) {
         e.preventDefault();
         deleteSelectedNodes();
       }
@@ -4244,6 +5860,19 @@ function bindEvents() {
       e.preventDefault();
       toggleAiPopover();
     } else if (e.key === 'Escape') {
+      if (state.pendingLinkFromId) {
+        state.pendingLinkFromId = null;
+        document.body.classList.remove('is-linking');
+        const b = getActiveBoard();
+        if (b) renderNodes(b);
+        return;
+      }
+      if (state.selectedLinkId) {
+        state.selectedLinkId = null;
+        const b = getActiveBoard();
+        if (b) renderEdges(b);
+        return;
+      }
       const aiPop = document.getElementById('ai-assist-popover');
       if (aiPop && !aiPop.classList.contains('hidden')) {
         aiPop.classList.add('hidden');
@@ -4397,6 +6026,16 @@ function bindEvents() {
       state.settings.style = btn.dataset.style || 'linear';
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
       applyTheme();
+    });
+  });
+
+  document.querySelectorAll('.lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.lang = btn.dataset.langPick || 'en';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      applyLanguage();
+      renderBoardsList();
+      renderSharedRoomsList();
     });
   });
 
@@ -4757,18 +6396,51 @@ function bindEvents() {
     showToast('Вы вышли из аккаунта');
   });
 
+  document.getElementById('offscreen-radar-flag')?.addEventListener('click', fitBoardToViewport);
+
   let aiPopoverMode = 'map';
-  function toggleAiPopover(force = null) {
-    const pop = document.getElementById('ai-assist-popover');
-    if (!pop) return;
-    const willOpen = force === null ? pop.classList.contains('hidden') : Boolean(force);
-    pop.classList.toggle('hidden', !willOpen);
-    if (willOpen) {
-      const keyInput = document.getElementById('ai-api-key-input');
-      if (keyInput && !keyInput.value && state.settings.aiKey) {
-        keyInput.value = state.settings.aiKey;
-      }
+  let aiClarifyPendingTopic = '';
+  let aiClarifyAnswers = {};
+
+  function showAiPopoverStep(step) {
+    document.getElementById('ai-prompt-step')?.classList.toggle('hidden', step !== 'prompt');
+    document.getElementById('ai-clarify-step')?.classList.toggle('hidden', step !== 'clarify');
+  }
+
+  function switchAiDrawerTab(tab = 'chat') {
+    const isMap = tab === 'map';
+    document.getElementById('ai-chat-pane')?.classList.toggle('hidden', isMap);
+    document.getElementById('ai-map-pane')?.classList.toggle('hidden', !isMap);
+    document.getElementById('btn-ai-chat-clear')?.classList.toggle('hidden', isMap);
+    document.querySelectorAll('.ai-drawer-tab').forEach((b) => {
+      const active = b.dataset.aiTab === tab;
+      b.classList.toggle('bg-primary', active);
+      b.classList.toggle('text-on-primary', active);
+      b.classList.toggle('font-semibold', active);
+      b.classList.toggle('text-on-surface-variant', !active);
+      b.classList.toggle('font-medium', !active);
+    });
+    if (isMap) {
+      showAiPopoverStep('prompt');
       setTimeout(() => document.getElementById('ai-popover-input')?.focus(), 40);
+    } else {
+      setTimeout(() => els.aiChatInput?.focus(), 40);
+    }
+  }
+
+  document.querySelectorAll('.ai-drawer-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchAiDrawerTab(btn.dataset.aiTab || 'chat'));
+  });
+
+  function toggleAiPopover(force = null) {
+    if (!els.aiChatDrawer) return;
+    const willOpen = force === null ? els.aiChatDrawer.classList.contains('hidden') : Boolean(force);
+    if (willOpen) {
+      state.aiChatScope = 'board';
+      openAiChatDrawer();
+      switchAiDrawerTab('chat');
+    } else {
+      els.aiChatDrawer.classList.add('hidden');
     }
   }
 
@@ -4777,6 +6449,14 @@ function bindEvents() {
   document.getElementById('ai-api-toggle')?.addEventListener('click', () => {
     document.getElementById('ai-api-settings')?.classList.toggle('hidden');
   });
+  document.querySelectorAll('.settings-ai-provider-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.aiProvider = btn.dataset.aiProvider || 'gemini';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+      renderSettingsAiProviderGuide();
+    });
+  });
+
   document.getElementById('ai-api-save-btn')?.addEventListener('click', () => {
     const val = (document.getElementById('ai-api-key-input')?.value || '').trim();
     state.settings.aiKey = val;
@@ -4785,45 +6465,254 @@ function bindEvents() {
     document.getElementById('ai-api-settings')?.classList.add('hidden');
     showToast(val ? 'API key saved' : 'API key cleared');
   });
-  document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((c) => c.classList.remove('active'));
-      chip.classList.add('active');
-      aiPopoverMode = chip.dataset.aiMode || 'map';
+  // Universal voice input for all text inputs/textareas with [data-voice-target]
+  let activeVoiceRec = null;
+  let activeVoiceBtn = null;
+  document.querySelectorAll('.voice-mic-btn[data-voice-target]').forEach((micBtn) => {
+    micBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const targetEl = document.getElementById(micBtn.dataset.voiceTarget);
+      if (!targetEl) return;
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast(getLang() === 'ru' ? 'Голосовой ввод не поддерживается в этом браузере' : 'Voice input is not supported in this browser');
+        return;
+      }
+      if (activeVoiceRec && activeVoiceBtn === micBtn) {
+        activeVoiceRec.stop();
+        return;
+      }
+      if (activeVoiceRec) {
+        try { activeVoiceRec.stop(); } catch {}
+      }
+      const rec = new SR();
+      rec.lang = getLang() === 'ru' ? 'ru-RU' : 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      activeVoiceRec = rec;
+      activeVoiceBtn = micBtn;
+      micBtn.classList.add('is-listening');
+      rec.onresult = (ev) => {
+        const transcript = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (!transcript) return;
+        const cur = targetEl.value || '';
+        targetEl.value = cur ? `${cur.trimEnd()} ${transcript}` : transcript;
+        targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+        targetEl.focus();
+      };
+      rec.onerror = () => {
+        micBtn.classList.remove('is-listening');
+        activeVoiceRec = null;
+        activeVoiceBtn = null;
+      };
+      rec.onend = () => {
+        micBtn.classList.remove('is-listening');
+        if (activeVoiceBtn === micBtn) {
+          activeVoiceRec = null;
+          activeVoiceBtn = null;
+        }
+      };
+      rec.start();
     });
   });
+
+  document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('#ai-assist-popover .ai-chip-btn').forEach((c) => {
+        c.classList.remove('active', 'bg-primary/10', 'text-primary', 'border-primary/30');
+        c.classList.add('bg-surface-container-low', 'text-on-surface-variant', 'border-outline-variant/60');
+      });
+      chip.classList.add('active', 'bg-primary/10', 'text-primary', 'border-primary/30');
+      chip.classList.remove('bg-surface-container-low', 'text-on-surface-variant', 'border-outline-variant/60');
+      aiPopoverMode = chip.dataset.aiMode || 'map';
+      if (aiPopoverMode === 'chat') {
+        const txt = (document.getElementById('ai-popover-input')?.value || '').trim();
+        toggleAiPopover(false);
+        openAiChatDrawer();
+        if (txt) {
+          document.getElementById('ai-popover-input').value = '';
+          sendAiChatMessage(txt);
+        }
+      }
+    });
+  });
+
+  let aiClarifyList = [];
+  let aiClarifyStepIdx = 0;
+
+  function renderClarifyQuestions(questions = aiClarifyList) {
+    const container = document.getElementById('ai-clarify-questions');
+    if (!container) return;
+    if (questions !== aiClarifyList) {
+      aiClarifyList = questions.slice(0, 4);
+      aiClarifyStepIdx = 0;
+      aiClarifyAnswers = {};
+    }
+    container.innerHTML = '';
+    const isRu = getLang() === 'ru';
+    const total = aiClarifyList.length;
+    if (!total) return;
+    if (aiClarifyStepIdx >= total) aiClarifyStepIdx = total - 1;
+    if (aiClarifyStepIdx < 0) aiClarifyStepIdx = 0;
+
+    const q = aiClarifyList[aiClarifyStepIdx];
+    const qKey = q.q || q.question || `Question ${aiClarifyStepIdx + 1}`;
+    const wrap = document.createElement('div');
+    wrap.className = 'ai-wizard-card';
+
+    const head = document.createElement('div');
+    head.className = 'ai-wizard-head';
+    const stepLbl = document.createElement('span');
+    stepLbl.className = 'ai-wizard-step-label';
+    stepLbl.textContent = isRu ? `Вопрос ${aiClarifyStepIdx + 1} из ${total}` : `Question ${aiClarifyStepIdx + 1} of ${total}`;
+    head.appendChild(stepLbl);
+
+    const dots = document.createElement('div');
+    dots.className = 'ai-wizard-dots';
+    for (let d = 0; d < total; d++) {
+      const dot = document.createElement('span');
+      dot.className = `ai-wizard-dot${d === aiClarifyStepIdx ? ' is-active' : d < aiClarifyStepIdx ? ' is-done' : ''}`;
+      dots.appendChild(dot);
+    }
+    head.appendChild(dots);
+    wrap.appendChild(head);
+
+    const title = document.createElement('div');
+    title.className = 'ai-wizard-q';
+    title.textContent = qKey;
+    wrap.appendChild(title);
+
+    const list = document.createElement('div');
+    list.className = 'ai-wizard-opts';
+    const opts = (q.options || []).slice(0, 4);
+    const curAns = aiClarifyAnswers[qKey] || '';
+
+    opts.forEach((opt, optIdx) => {
+      const rowBtn = document.createElement('button');
+      rowBtn.type = 'button';
+      rowBtn.className = `ai-wizard-opt${curAns === opt ? ' is-selected' : ''}`;
+      rowBtn.innerHTML = `
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="ai-wizard-num">${optIdx + 1}</span>
+          <span class="break-words">${escapeHtml(opt)}</span>
+        </span>
+        ${optIdx === 0 ? `<span class="ai-wizard-rec">${isRu ? 'Рекомендуется' : 'Recommended'}</span>` : ''}
+      `;
+      rowBtn.addEventListener('click', () => {
+        aiClarifyAnswers[qKey] = opt;
+        renderClarifyQuestions();
+      });
+      list.appendChild(rowBtn);
+    });
+
+    const isPreset = opts.includes(curAns);
+    const otherInput = document.createElement('input');
+    otherInput.type = 'text';
+    otherInput.className = 'ai-wizard-other';
+    otherInput.placeholder = isRu ? 'Свой вариант...' : 'Other...';
+    otherInput.value = !isPreset ? curAns : '';
+    otherInput.addEventListener('input', () => {
+      const val = otherInput.value.trim();
+      if (val) {
+        aiClarifyAnswers[qKey] = val;
+        list.querySelectorAll('.ai-wizard-opt').forEach((el) => el.classList.remove('is-selected'));
+      } else if (!isPreset) {
+        delete aiClarifyAnswers[qKey];
+      }
+    });
+    list.appendChild(otherInput);
+    wrap.appendChild(list);
+    container.appendChild(wrap);
+
+    const backBtn = document.getElementById('ai-clarify-back-btn');
+    const buildBtnSpan = document.querySelector('#ai-clarify-build-btn span:last-child');
+    if (backBtn) backBtn.textContent = isRu ? '← Назад' : '← Back';
+    if (buildBtnSpan) {
+      const isLast = aiClarifyStepIdx + 1 >= total;
+      buildBtnSpan.textContent = isLast
+        ? (isRu ? 'Создать ветки' : 'Build branches')
+        : (isRu ? 'Далее →' : 'Next →');
+    }
+  }
+
+  async function executeMapBuild(finalTopic, answersObj = null) {
+    const btn = document.getElementById('ai-clarify-build-btn') || document.getElementById('ai-popover-generate-btn');
+    const origHtml = btn?.innerHTML;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Building...';
+    }
+    try {
+      let fullPrompt = finalTopic;
+      if (answersObj && Object.keys(answersObj).length) {
+        const details = Object.entries(answersObj).map(([k, v]) => `${k}: ${v}`).join('; ');
+        fullPrompt = `${finalTopic}\nУточнения пользователя: ${details}`;
+      }
+      const reply = await callAIForBreakdown(fullPrompt);
+      pushUndo();
+      const count = insertIndentedListAsBranches(reply, state.selectedNodeId, null, finalTopic);
+      toggleAiPopover(false);
+      showToast(count ? `Added ${count} cards` : 'Could not build branches');
+    } catch (err) {
+      showToast(err.message || 'AI error');
+    } finally {
+      if (btn && origHtml) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
+  }
 
   async function runAiPopoverGenerate() {
     const input = document.getElementById('ai-popover-input');
     const text = (input?.value || '').trim();
-    if (aiPopoverMode === 'risks') {
-      const board = getActiveBoard();
-      const targetId = state.selectedNodeId || board?.nodes?.[0]?.id;
-      if (!targetId) {
-        showToast('Select a card first');
-        return;
-      }
-      toggleAiPopover(false);
-      await runAICriticOnNode(targetId);
-      return;
-    }
     if (!text) {
-      showToast('Describe a task or paste text');
+      showToast(getLang() === 'ru' ? 'Опишите задачу или вставьте текст' : 'Describe a task or paste text');
       input?.focus();
       return;
     }
-    if (aiPopoverMode === 'summary') {
-      const sumInput = document.getElementById('ai-summary-input');
-      if (sumInput) sumInput.value = text;
-      toggleAiPopover(false);
-      document.getElementById('btn-ai-summary-generate')?.click();
-    } else {
-      const mapInput = document.getElementById('ai-prompt-input');
-      if (mapInput) mapInput.value = text;
-      toggleAiPopover(false);
-      document.getElementById('btn-ai-generate')?.click();
+    aiClarifyPendingTopic = text;
+    const genBtn = document.getElementById('ai-popover-generate-btn');
+    const genLabel = document.getElementById('ai-popover-gen-label');
+    if (genBtn) genBtn.disabled = true;
+    if (genLabel) genLabel.textContent = 'Thinking...';
+    try {
+      const clarifyPrompt = 'Задай 2 коротких уточняющих вопроса (до 8 слов каждый) перед тем как составить mind-map по задаче. Для каждого вопроса предложи 2–3 коротких варианта ответа (1–3 слова). Ответь СТРОГО валидным JSON массивом без markdown: [{"q":"...","options":["...","..."]}] на языке запроса пользователя.';
+      const raw = await callAIForBreakdown(text, clarifyPrompt);
+      const cleaned = raw.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
+      const match = cleaned.match(/\[[\s\S]*\]/);
+      const questions = match ? JSON.parse(match[0]) : null;
+      if (Array.isArray(questions) && questions.length) {
+        renderClarifyQuestions(questions);
+        showAiPopoverStep('clarify');
+        return;
+      }
+    } catch {
+      // Fallback to direct build if clarifying parse fails
+    } finally {
+      if (genBtn) genBtn.disabled = false;
+      if (genLabel) genLabel.textContent = 'Generate';
     }
+    await executeMapBuild(text, null);
   }
+
+  document.getElementById('ai-clarify-back-btn')?.addEventListener('click', () => {
+    if (aiClarifyStepIdx > 0) {
+      aiClarifyStepIdx--;
+      renderClarifyQuestions();
+    } else {
+      showAiPopoverStep('prompt');
+    }
+  });
+  document.getElementById('ai-clarify-skip-btn')?.addEventListener('click', () => executeMapBuild(aiClarifyPendingTopic, null));
+  document.getElementById('ai-clarify-build-btn')?.addEventListener('click', () => {
+    if (aiClarifyStepIdx + 1 < aiClarifyList.length) {
+      aiClarifyStepIdx++;
+      renderClarifyQuestions();
+    } else {
+      executeMapBuild(aiClarifyPendingTopic, aiClarifyAnswers);
+    }
+  });
 
   document.getElementById('ai-popover-generate-btn')?.addEventListener('click', runAiPopoverGenerate);
   document.getElementById('ai-popover-input')?.addEventListener('keydown', (e) => {
@@ -4832,11 +6721,10 @@ function bindEvents() {
       runAiPopoverGenerate();
     }
   });
-  document.getElementById('btn-ai-chat-keys')?.addEventListener('click', () => {
-    updateAiModeBadge();
-    syncAiKeyForm();
-    switchAiTab('ai-keys');
-    els.aiModal.classList.remove('hidden');
+  document.getElementById('btn-ai-chat-expand')?.addEventListener('click', () => {
+    const expanded = els.aiChatDrawer?.classList.toggle('is-expanded');
+    const icon = document.getElementById('ai-chat-expand-icon');
+    if (icon) icon.textContent = expanded ? 'close_fullscreen' : 'open_in_full';
   });
   document.getElementById('btn-ai-chat-clear')?.addEventListener('click', () => {
     const board = getActiveBoard();

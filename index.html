@@ -236,7 +236,7 @@
     #bottom-dock div:has(#mode-pan.active) #mode-slider-pill { transform: translateX(32px); }
     #bottom-dock div:has(#mode-select.active) #mode-slider-pill { transform: translateX(0px); }
   </style>
-  <link rel="stylesheet" href="stitch-bridge.css?v=30" />
+  <link rel="stylesheet" href="stitch-bridge.css?v=110" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body class="bg-surface text-on-surface antialiased h-screen w-screen overflow-hidden relative">
@@ -333,46 +333,7 @@
       </div>
     </aside>
 
-    <!-- Interactive AI Assistant Modal/Popover Panel (Stitch 1-to-1) -->
-    <div class="fixed left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] rounded-2xl bg-surface-container-lowest/95 dark:bg-[#1f252a]/95 backdrop-blur-md border border-outline-variant/80 shadow-2xl bottom-24 w-[420px] p-3.5 hidden" id="ai-assist-popover">
-      <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-2">
-          <span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
-          <span class="text-title-md font-title-md text-on-surface font-semibold">AI Assistant</span>
-        </div>
-        <div class="flex items-center gap-1">
-          <button aria-label="API Key Settings" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" id="ai-api-toggle" title="API Key Settings" type="button">
-            <span class="material-symbols-outlined text-[17px]">key</span>
-          </button>
-          <button aria-label="Close AI Assistant" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" id="ai-close-btn" type="button">
-            <span class="material-symbols-outlined text-[17px]">close</span>
-          </button>
-        </div>
-      </div>
-      <!-- Collapsible API Key Settings -->
-      <div class="mb-3 p-3 rounded-xl bg-surface-container-low/70 dark:bg-[#101417]/70 border border-outline-variant/60 space-y-2 hidden" id="ai-api-settings">
-        <label class="block text-label-sm font-label-sm text-on-surface-variant" for="ai-api-key-input">API Key (Gemini / OpenRouter / Groq)</label>
-        <div class="flex items-center gap-2">
-          <input class="flex-1 bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-2.5 py-1.5 text-body-sm text-on-surface focus:outline-none" id="ai-api-key-input" placeholder="AIza... / sk-..." type="password" />
-          <button class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-label-sm font-medium hover:brightness-105 active:scale-95 transition-all" id="ai-api-save-btn" type="button">Save</button>
-        </div>
-      </div>
-      <!-- Prompt Input -->
-      <textarea class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-xl px-3 py-2.5 text-body-sm text-on-surface focus:outline-none resize-none transition-colors" id="ai-popover-input" placeholder="Describe a task or paste text or an article to generate a map..." rows="3"></textarea>
-      <!-- Quick Prompt Chips -->
-      <div class="flex flex-wrap items-center gap-1.5 mt-2.5">
-        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/30 text-label-sm transition-colors" data-ai-mode="map" type="button">Generate map</button>
-        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline-variant/60 text-label-sm text-on-surface-variant transition-colors" data-ai-mode="summary" type="button">Summarize</button>
-        <button class="ai-chip-btn px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline-variant/60 text-label-sm text-on-surface-variant transition-colors" data-ai-mode="risks" type="button">Find risks</button>
-      </div>
-      <!-- Submit Row -->
-      <div class="flex items-center justify-end mt-3 pt-2.5 border-t border-outline-variant/50">
-        <button class="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-on-primary text-label-md font-semibold ai-assist-shimmer hover:brightness-105 active:scale-95 transition-all" id="ai-popover-generate-btn" type="button">
-          <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
-          <span>Generate</span>
-        </button>
-      </div>
-    </div>
+    <!-- Unified AI Chat & Map Drawer (✨ opens directly here) -->
 
     <!-- Full-bleed Infinite Canvas (Stitch 1-to-1) -->
     <main class="relative w-screen h-screen bg-surface canvas-dot-grid pt-[52px] overflow-hidden" id="canvas-viewport" style="--mouse-x: -999px; --mouse-y: -999px;">
@@ -388,12 +349,18 @@
 
       <div id="selection-box" class="selection-box hidden"></div>
       <div id="selection-bar" class="selection-bar hidden">
-        <span id="selection-count">Selected: 0</span>
-        <button id="btn-sel-copy" class="px-2 py-0.5 rounded bg-surface-container-low text-xs" type="button">Copy</button>
-        <button id="btn-sel-paste" class="px-2 py-0.5 rounded bg-surface-container-low text-xs" type="button">Paste</button>
-        <button id="btn-sel-delete" class="px-2 py-0.5 rounded bg-error/10 text-error text-xs" type="button">Delete</button>
-        <button id="btn-sel-clear" class="text-xs px-1" type="button">✕</button>
+        <span id="selection-count" class="font-medium text-on-surface-variant pr-1">Selected: 0</span>
+        <button id="btn-sel-copy" class="px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-medium transition-colors" type="button">Copy</button>
+        <button id="btn-sel-paste" class="px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-medium transition-colors" type="button">Paste</button>
+        <button id="btn-sel-delete" class="px-2.5 py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-600 dark:text-red-400 text-xs font-medium transition-colors" type="button">Delete</button>
+        <button id="btn-sel-clear" class="w-6 h-6 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface text-xs transition-colors" type="button">✕</button>
       </div>
+
+      <!-- Real-time Offscreen Cards Radar Flag -->
+      <button id="offscreen-radar-flag" type="button" title="Jump back to your cards">
+        <span id="offscreen-radar-arrow"><span class="material-symbols-outlined">north</span></span>
+        <span id="offscreen-radar-text">Back to cards</span>
+      </button>
 
       <!-- Bottom-Right Zoom Controls (Stitch 1-to-1) -->
       <div class="fixed bottom-6 z-30 flex items-center gap-0.5 rounded-lg px-1.5 py-1 bg-transparent text-slate-400 dark:text-slate-500 transition-colors right-6" id="zoom-controls-pill">
@@ -463,11 +430,21 @@
         <div class="flex-1 overflow-y-auto p-5 space-y-5">
           <div>
             <label class="block text-label-md font-label-md text-on-surface-variant mb-1.5" for="detail-title">Title</label>
-            <input class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2 text-body-md font-body-md text-on-surface focus:outline-none transition-colors" id="detail-title" placeholder="Card title..." type="text" />
+            <div class="relative">
+              <input class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg pl-3 pr-9 py-2 text-body-md font-body-md text-on-surface focus:outline-none transition-colors" id="detail-title" placeholder="Card title..." type="text" />
+              <button class="voice-mic-btn" data-voice-target="detail-title" type="button" title="Voice input" aria-label="Voice input">
+                <span class="material-symbols-outlined text-[16px]">mic</span>
+              </button>
+            </div>
           </div>
           <div>
             <label class="block text-label-md font-label-md text-on-surface-variant mb-1.5" for="detail-note">Notes</label>
-            <textarea class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-3 py-2.5 text-body-sm font-body-sm text-on-surface-variant focus:text-on-surface focus:outline-none resize-none transition-colors" id="detail-note" placeholder="Details, links, notes..." rows="4"></textarea>
+            <div class="relative">
+              <textarea class="w-full bg-surface border border-outline-variant/70 focus:border-primary rounded-lg pl-3 pr-9 py-2.5 text-body-sm font-body-sm text-on-surface-variant focus:text-on-surface focus:outline-none resize-none transition-colors" id="detail-note" placeholder="Details, links, notes..." rows="4"></textarea>
+              <button class="voice-mic-btn" data-voice-target="detail-note" type="button" title="Voice input" aria-label="Voice input">
+                <span class="material-symbols-outlined text-[16px]">mic</span>
+              </button>
+            </div>
           </div>
           <div>
             <span class="block text-label-md font-label-md text-on-surface-variant mb-2">Accent Tag</span>
@@ -514,8 +491,77 @@
       <div id="outliner-content" class="outliner-content"></div>
     </section>
 
-    <!-- Utility / Backend Modals (hidden until triggered) -->
-    <aside id="ai-chat-drawer" class="hidden"></aside>
+    <!-- AI Chat & Map Drawer (Unified Floating Widget) -->
+    <aside id="ai-chat-drawer" class="fixed w-[410px] max-w-[calc(100vw-2rem)] z-40 bg-surface-container-lowest/95 dark:bg-[#181c1f]/95 backdrop-blur-md border border-outline-variant/80 flex flex-col bottom-20 right-4 h-[520px] max-h-[calc(100vh-6.5rem)] rounded-2xl shadow-2xl transition-all duration-200 hidden" aria-label="AI Chat">
+      <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-outline-variant/60">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
+          <div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-container-low dark:bg-[#101417] border border-outline-variant/60" role="tablist">
+            <button id="ai-tab-chat" class="ai-drawer-tab px-2.5 py-1 rounded-md text-[11.5px] font-semibold bg-primary text-on-primary transition-colors" data-ai-tab="chat" type="button">Chat</button>
+            <button id="ai-tab-map" class="ai-drawer-tab px-2.5 py-1 rounded-md text-[11.5px] font-medium text-on-surface-variant hover:text-on-surface transition-colors" data-ai-tab="map" type="button">Create map</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="btn-ai-chat-expand" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button" title="Expand / Collapse">
+            <span id="ai-chat-expand-icon" class="material-symbols-outlined text-[17px]">open_in_full</span>
+          </button>
+          <button id="btn-ai-chat-clear" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button" title="Clear chat">
+            <span class="material-symbols-outlined text-[17px]">delete_sweep</span>
+          </button>
+          <button class="close-drawer w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" data-target="ai-chat-drawer" type="button">
+            <span class="material-symbols-outlined text-[17px]">close</span>
+          </button>
+        </div>
+      </div>
+      <div id="ai-chat-context" class="px-4 py-1.5 text-[11px] text-on-surface-variant border-b border-outline-variant/50 bg-surface-container-low/60 dark:bg-[#101417]/70 truncate"></div>
+      <!-- Tab 1: AI Chat -->
+      <div id="ai-chat-pane" class="flex-1 flex flex-col min-h-0">
+        <div id="ai-chat-messages" class="flex-1 overflow-y-auto overflow-x-hidden p-3.5 space-y-3"></div>
+        <div class="p-3 border-t border-outline-variant/60">
+          <div class="flex items-center gap-2 bg-surface dark:bg-[#101417] border border-outline-variant/70 focus-within:border-primary rounded-xl px-3 py-2 transition-colors">
+            <textarea id="ai-chat-input" class="flex-1 !bg-transparent !border-0 !p-0 text-body-sm leading-5 text-on-surface focus:outline-none focus:ring-0 resize-none max-h-24" rows="2" placeholder="Ask about your board or discuss ideas..."></textarea>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button id="btn-ai-chat-voice" class="voice-mic-btn !static !transform-none !w-7 !h-7" data-voice-target="ai-chat-input" type="button" title="Voice input" aria-label="Voice input">
+                <span class="material-symbols-outlined text-[16px]">mic</span>
+              </button>
+              <button id="btn-ai-chat-send" class="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center hover:brightness-105 active:scale-95 transition-all" type="button" title="Send (Enter)">
+                <span class="material-symbols-outlined text-[16px]">arrow_upward</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Tab 2: Create Map (with Clarifying Questions Wizard) -->
+      <div id="ai-map-pane" class="flex-1 flex flex-col p-3.5 space-y-3 overflow-y-auto hidden">
+        <div id="ai-prompt-step" class="space-y-3">
+          <div class="relative">
+            <textarea class="w-full bg-surface dark:bg-[#101417] border border-outline-variant/70 focus:border-primary rounded-xl p-3 pr-9 text-body-sm text-on-surface focus:outline-none focus:ring-0 resize-none transition-colors" id="ai-popover-input" placeholder="Describe a task or paste text to generate branches..." rows="4"></textarea>
+            <button id="btn-ai-popover-voice" class="voice-mic-btn !top-2.5 !bottom-auto !transform-none !right-2.5" data-voice-target="ai-popover-input" type="button" title="Voice input" aria-label="Voice input">
+              <span class="material-symbols-outlined text-[16px]">mic</span>
+            </button>
+          </div>
+          <div class="flex items-center justify-end">
+            <button class="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-on-primary text-label-md font-semibold ai-assist-shimmer hover:brightness-105 active:scale-95 transition-all" id="ai-popover-generate-btn" type="button">
+              <span class="material-symbols-outlined text-[15px]" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
+              <span id="ai-popover-gen-label">Generate</span>
+            </button>
+          </div>
+        </div>
+        <div id="ai-clarify-step" class="hidden space-y-2.5">
+          <div id="ai-clarify-questions" class="space-y-2.5"></div>
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/50">
+            <button id="ai-clarify-back-btn" class="px-2.5 py-1 rounded-lg text-label-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button">← Back</button>
+            <div class="flex items-center gap-1.5">
+              <button id="ai-clarify-skip-btn" class="px-2.5 py-1 rounded-lg text-label-sm text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors" type="button">Skip</button>
+              <button id="ai-clarify-build-btn" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-on-primary text-label-md font-semibold ai-assist-shimmer hover:brightness-105 active:scale-95 transition-all" type="button">
+                <span class="material-symbols-outlined text-[15px]" style="font-variation-settings: &quot;FILL&quot; 1;">auto_awesome</span>
+                <span>Build branches</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
 
     <div id="ai-modal" class="modal hidden">
       <div class="modal-backdrop" data-close="ai-modal"></div>
@@ -556,28 +602,42 @@
       <div class="modal-backdrop" data-close="settings-modal"></div>
       <div class="modal-card">
         <div class="modal-header">
-          <h2>Appearance</h2>
+          <h2 id="settings-title">Appearance</h2>
           <button class="icon-btn" data-close="settings-modal" type="button">✕</button>
         </div>
-        <label class="field-label">Theme</label>
+        <label id="lbl-language" class="field-label">Language</label>
         <div class="style-switcher" role="group">
-          <button class="theme-btn active" data-theme-pick="dark" type="button">Dark</button>
-          <button class="theme-btn" data-theme-pick="light" type="button">Light</button>
+          <button class="lang-btn active" data-lang-pick="en" type="button">English</button>
+          <button class="lang-btn" data-lang-pick="ru" type="button">Русский</button>
         </div>
-        <label class="field-label">Connectors</label>
+        <label id="lbl-connectors" class="field-label">Connectors</label>
         <div class="style-switcher" role="group">
-          <button class="edge-style-btn active" data-edge-style="bezier" type="button">Smooth</button>
-          <button class="edge-style-btn" data-edge-style="ortho" type="button">Elbow</button>
+          <button id="btn-edge-bezier" class="edge-style-btn active" data-edge-style="bezier" type="button">Smooth</button>
+          <button id="btn-edge-ortho" class="edge-style-btn" data-edge-style="ortho" type="button">Elbow</button>
         </div>
-        <label class="field-label">Colored branches</label>
+        <label id="lbl-colored-branches" class="field-label">Colored branches</label>
         <div class="style-switcher" role="group">
-          <button class="edge-color-btn active" data-edge-color="on" type="button">On</button>
-          <button class="edge-color-btn" data-edge-color="off" type="button">Off</button>
+          <button id="btn-edge-color-on" class="edge-color-btn active" data-edge-color="on" type="button">On</button>
+          <button id="btn-edge-color-off" class="edge-color-btn" data-edge-color="off" type="button">Off</button>
         </div>
-        <label class="field-label">Export</label>
+        <label id="lbl-export" class="field-label">Export</label>
         <div class="export-actions-row">
           <button id="btn-export-png" class="secondary-btn" type="button">Download PNG</button>
           <button id="btn-export-md" class="secondary-btn" type="button">Download Markdown</button>
+        </div>
+        <label id="lbl-ai-api-key" class="field-label" for="ai-api-key-input">AI API Key (optional)</label>
+        <p id="lbl-ai-api-hint" class="text-[11.5px] text-on-surface-variant leading-snug mb-2">Built-in AI is active by default. Pick a provider for instructions:</p>
+        <div id="settings-ai-providers" class="flex flex-wrap gap-1.5 mb-2" role="group">
+          <button class="settings-ai-provider-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-outline-variant/70 bg-surface text-on-surface-variant transition-colors" data-ai-provider="gemini" type="button">Gemini</button>
+          <button class="settings-ai-provider-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-outline-variant/70 bg-surface text-on-surface-variant transition-colors" data-ai-provider="openai" type="button">ChatGPT</button>
+          <button class="settings-ai-provider-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-outline-variant/70 bg-surface text-on-surface-variant transition-colors" data-ai-provider="deepseek" type="button">DeepSeek</button>
+          <button class="settings-ai-provider-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-outline-variant/70 bg-surface text-on-surface-variant transition-colors" data-ai-provider="groq" type="button">Groq</button>
+          <button class="settings-ai-provider-btn px-2.5 py-1 rounded-lg text-[11.5px] font-medium border border-outline-variant/70 bg-surface text-on-surface-variant transition-colors" data-ai-provider="openrouter" type="button">OpenRouter</button>
+        </div>
+        <ol id="lbl-ai-api-steps" class="text-[11px] text-on-surface-variant leading-relaxed list-decimal pl-4 mb-2.5 space-y-0.5 p-2.5 rounded-xl bg-surface-container-low/60 dark:bg-[#101417]/60 border border-outline-variant/50"></ol>
+        <div class="flex items-center gap-2">
+          <input class="flex-1 bg-surface border border-outline-variant/70 focus:border-primary rounded-lg px-2.5 py-1.5 text-body-sm text-on-surface focus:outline-none" id="ai-api-key-input" placeholder="AIza... / sk-..." type="password" />
+          <button class="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-label-sm font-medium hover:brightness-105 active:scale-95 transition-all" id="ai-api-save-btn" type="button">Save</button>
         </div>
       </div>
     </div>
@@ -661,6 +721,6 @@
     <div id="context-menu" class="context-menu hidden" role="menu"></div>
     <div id="toast" class="toast hidden"></div>
   </div>
-  <script type="module" src="app.js?v=30"></script>
+  <script type="module" src="app.js?v=110"></script>
 </body>
 </html>
